@@ -61,6 +61,12 @@ const TAG_ALIASES: &[(&str, &[&str])] = &[
     ("composer", &["composer", "tcom", "wm/composer", "\u{a9}wrt"]),
 ];
 
+/// Whether FFmpeg's `name` for a tag is one that `normalize_tags()` reads as `field`.
+pub fn is_tag_name(field: &str, name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    TAG_ALIASES.iter().any(|(key, names)| *key == field && names.contains(&&name[..]))
+}
+
 pub type Tags = Vec<(String, String)>;
 
 pub fn tag<'a>(tags: &'a Tags, key: &str) -> Option<&'a str> {

@@ -1380,6 +1380,8 @@ impl App {
                     if o.ok {
                         self.add_fixed_result(&o);
                         self.fixed(&o);
+                    } else {
+                        self.not_fixed(&o);
                     }
                     if let Some(w) = self.fix_win.as_mut() {
                         w.done(*o);

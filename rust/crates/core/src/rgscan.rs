@@ -404,7 +404,7 @@ pub(crate) fn atom(kind: &[u8; 4], body: &[u8]) -> Result<Vec<u8>, TagError> {
 }
 
 /// An iTunes freeform item ("----" with mean "com.apple.iTunes", its name and UTF-8 data).
-fn freeform(name: &str, value: &str) -> Result<Vec<u8>, TagError> {
+pub(crate) fn freeform(name: &str, value: &str) -> Result<Vec<u8>, TagError> {
     let mut mean = vec![0u8; 4];
     mean.extend_from_slice(b"com.apple.iTunes");
     let mut nm = vec![0u8; 4];

@@ -143,11 +143,13 @@ impl App {
         let mut todo: Vec<FileResult> =
             scanned.into_iter().filter(|r| ours(&r.path) && plan_fix(r, cfg).is_ok()).collect();
         let ask = mode.starts_with("Ask");
+        // (2.61: a song that could not go back to AAC is not tried again at every start)
+        todo.retain(|r| r.aac.is_none() || !self.fix_offered(&r.path));
         let replace = cfg.fix_output.starts_with("Replace");
         let delete = replace && cfg.fix_backup.starts_with("Delete");
         if ask || delete || !replace {
             todo.retain(|r| !self.fix_offered(&r.path));
-            self.mark_fix_offered(&todo);
+            self.mark_fix_offered(&todo.iter().map(|r| r.path.clone()).collect::<Vec<_>>());
         }
         if todo.is_empty() {
             return;
@@ -170,15 +172,11 @@ impl App {
             || self.store.as_ref().is_some_and(|s| s.fix_offered(path))
     }
 
-    fn mark_fix_offered(&mut self, files: &[FileResult]) {
-        let paths: Vec<String> = files.iter().map(|r| r.path.clone()).collect();
+    fn mark_fix_offered(&mut self, paths: &[String]) {
         if let Some(st) = &self.store {
-            st.mark_fix_offered(&paths);
+            st.mark_fix_offered(paths);
         }
-        self.autofix.offered.extend(paths.into_iter().map(|p| {
-            let stamp = work::stamp_of(&p);
-            (p, stamp)
-        }));
+        self.autofix.offered.extend(paths.iter().map(|p| (p.clone(), work::stamp_of(p))));
     }
 
     /// The Fix window of a run in the background comes up (a click on its row, or the user
@@ -197,6 +195,14 @@ impl App {
         }
         if let Some(new) = &o.new_result {
             self.note_fake(new);
+        }
+    }
+
+    /// A file was not fixed: one whose AAC values cannot be read back is left alone by the
+    /// automatic check from now on, as it is (2.61).
+    pub(crate) fn not_fixed(&mut self, o: &FixOutcome) {
+        if o.how == "aac" {
+            self.mark_fix_offered(std::slice::from_ref(&o.plan.source));
         }
     }
 

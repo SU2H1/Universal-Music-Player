@@ -49,6 +49,8 @@ mod decks242; // 2.42: an add-on's window, transitions and crossfade
 mod addonscenes;
 mod app;
 mod awake; // 2.52: the display kept on
+#[cfg(test)]
+mod aacback261;
 mod autofix; // 2.50.4: fixing fake songs after the automatic check
 #[cfg(test)]
 mod autofix2504;

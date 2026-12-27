@@ -1,17 +1,24 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.60.0
+## What's new in 2.61.0
 
-### Your phone as the remote for Karaoke
+### Songs made from AAC are found, and go back to AAC
 
-Every phone and computer that is paired with this player can now work the Karaoke add-on here. It needs Karaoke 1.9.0 (**Settings → Add-ons → Browse add-ons…**), and Android 1.16.0 on the phone.
+A lossless file that was made from an AAC file is not lossless, but **Quality Check** could only tell when AAC's encoder had left a clear cut-off in the sound. Songs of one album were called fake and genuine side by side, although all of them came from AAC. It now looks for the steps to which AAC had rounded the sound, which are still in the samples, and finds them in every song of such an album.
 
-- **While a song is sung**: change the key, skip an instrumental part, turn the original singer on, off or down, pause, jump in the song, finish and see the score.
-- **The next songs**: look for a song in your library and sing it now, or reserve it. The list of reservations shows the songs in their order, on the phone and on this computer, and the next one begins by itself.
+**Fix to real resolution** then turns such a song back into what it was: an AAC file (`.m4a`), about a fifth of the size. This is no new encoding. The values that AAC had stored are read back out of the samples and written into the new file, which is compared with the song before it takes its place. Tags, picture, lyrics, likes, playlists and plays stay with the song.
 
-In the phone's app it is on the Library page while this computer's library is in use, and in the **⋯** menu beside this computer on the **Network** page. A phone without the app opens the address shown under **Settings → Network** in its browser and finds a tab for Karaoke there. **Let paired computers control this player** has to be on, on the same page.
+- **Your songs have to be checked again once**, because older versions did not look for this: click **Re-scan them** in the status bar of **Quality Check**. Until then the **After fix** column says so.
+- What happens to the original is your choice under **Settings → Fixing**, as for every other fix. **Songs made from AAC → Keep their format** there leaves such songs lossless files.
+- This is for AAC at 44.1 and 48 kHz with one or two channels. It does not work for MP3, or for songs whose volume or sound was changed after AAC; Fix leaves those as they are and says why.
 
-Other add-ons can have a remote of this kind too: see "A remote" in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md).
+How it works, and what it cannot do, is in the [README](https://github.com/SU2H1/Universal-Music-Player#songs-made-from-aac).
+
+### Fixed
+
+- Opening the first linked music video no longer stops the window for some seconds on Windows, and no white page flashes before it.
+- The search field of an add-on can be read in a light theme.
+- Add-ons that ask for a song's lyrics get those of another computer's songs too, for example Karaoke.
 
 ## Download
 

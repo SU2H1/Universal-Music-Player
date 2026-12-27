@@ -70,6 +70,30 @@ pub fn mp4_with_tags(data: &[u8], changes: &Changes) -> Result<Vec<u8>, TagError
     })
 }
 
+/// A new MP4 file without tags given all of a song's: the (checked) fields, its lyrics, and
+/// `others`, which iTunes has no item for, under their own names (2.61.0).
+pub fn mp4_with_all(
+    data: &[u8],
+    changes: &Changes,
+    lyrics: Option<&str>,
+    others: &[(String, String)],
+) -> Result<Vec<u8>, TagError> {
+    rgscan::mp4_edit(data, true, |mut items| {
+        for f in WRITABLE {
+            if let Some(value) = get(changes, f).filter(|v| !v.is_empty()) {
+                items.push(mp4_item(f, value)?);
+            }
+        }
+        if let Some(text) = lyrics {
+            items.push((*b"\xA9lyr", rgscan::atom(b"\xA9lyr", &data_atom(1, text.as_bytes())?)?));
+        }
+        for (name, value) in others {
+            items.push((*b"----", rgscan::freeform(name, value)?));
+        }
+        Ok(items)
+    })
+}
+
 /// The MP4 file with `image` (JPEG or PNG) as its cover, or without a cover when `image` is
 /// None; and whether it had one.
 pub fn mp4_with_cover(data: &[u8], image: Option<&[u8]>) -> Result<(Vec<u8>, bool), TagError> {

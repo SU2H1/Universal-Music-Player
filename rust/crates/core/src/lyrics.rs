@@ -1290,6 +1290,18 @@ fn read_head(path: &str, size: u64) -> String {
     }
 }
 
+/// A song's lyrics (as `read_lyrics_file()` gave them) as a lyrics file next to `path`, unless
+/// there is one of that kind already (2.61.0: the song was turned back into AAC, and lyrics are
+/// read out of MP3 and FLAC files only).
+pub fn keep_beside(path: &str, status: Status, text: &str) {
+    let file = sidecar(path, if status == Status::Plain { ".txt" } else { ".lrc" });
+    if !text.trim().is_empty() && !Path::new(&file).exists() {
+        if let Err(e) = write_text(&file, text) {
+            crate::applog::error("lyrics", &format!("{file} could not be written: {e}"));
+        }
+    }
+}
+
 /// Write UTF-8 text with '\n' line ends through a temporary file, so a song
 /// never ends up with half a lyrics file.
 pub fn write_text(path: &str, text: &str) -> std::io::Result<()> {

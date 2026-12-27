@@ -541,6 +541,7 @@ fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::Fi
         if shared.buf.lock().unwrap().gen != r.gen {
             return; // something else was played meanwhile
         }
+        r.path = realhires::embed::where_now(&r.path); // 2.61: Fix may have made a .m4a of it
         let probed = song_of_file(&r.path); // read again: the write may have changed it (Fix)
         if probed.rate > 0 {
             r.song = probed;
@@ -2652,6 +2653,8 @@ impl Engine {
             r.load(token, path, self.remote_track.take(), start, paused);
             return token;
         }
+        // 2.61: a song that Fix gave another name while it played goes on from the new file
+        let path = &realhires::embed::where_now(path);
         let song = if song.rate == 0 || song.channels == 0 {
             let probed = song_of_file(path);
             if probed.rate > 0 {

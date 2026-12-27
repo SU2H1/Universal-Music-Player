@@ -1,0 +1,42 @@
+{
+  "strings": {
+    "Songs made from AAC": "AACから作られた曲",
+    "Songs made from AAC:": "AACから作られた曲：",
+    "Turn them back into AAC": "AACに戻す",
+    "Keep their format": "形式を変えない",
+    "A lossless file that was made from AAC still holds the exact values that AAC had stored. 'Turn them back into AAC' reads them back and writes the song as an AAC file (.m4a), its original format, without encoding it a second time: it sounds the same, takes much less space and no longer looks lossless. 'Keep their format' treats them as songs made from MP3, which stay lossless files.": "AACから作られたロスレスファイルには、AACに保存されていた値がそのまま残っています。「AACに戻す」はその値を読み戻し、再エンコードせずに元の形式であるAACファイル（.m4a）として書き出します。音は同じで、容量はずっと小さくなり、ロスレスと表示されなくなります。「形式を変えない」では、MP3から作られた曲と同じように、ロスレスファイルのままにします。",
+    "Each file is rewritten at the sample rate and bit depth it really contains, so its properties show the actual values (e.g. a fake 24/96 upsampled from a CD becomes a genuine 16/44.1 file). It keeps its name, tags and cover art, nothing audible is lost and it gets smaller. A song that was made from AAC becomes an AAC file again. (Only editing the numbers in the file would make it play at the wrong speed, so the audio itself is converted.)": "各ファイルは、実際に含まれているサンプリング周波数とビット深度で書き直されるため、プロパティに本当の値が表示されます（例：CDからアップサンプリングされた偽の24/96は、本物の16/44.1のファイルになります）。名前、タグ、カバーアートはそのままで、聞こえる情報は何も失われず、ファイルは小さくなります。AACから作られた曲は、AACファイルに戻ります。（ファイル内の数値だけを書き換えると再生速度が変わってしまうため、オーディオそのものを変換します。）",
+    "A song turned back into AAC sounds the same, but a small part of its samples differ by an inaudible amount (each file is compared with its original first).": "AACに戻した曲の音は同じですが、一部のサンプルに聞こえない程度の違いがあります（各ファイルは先に元のファイルと比較されます）。",
+    "Made from an AAC file: AAC's rounding steps are in the samples": "AACファイルから作成（AACの丸めの段階がサンプルに残っている）",
+    "Only audio that was AAC has such steps, so this FLAC file was made from an AAC file and is not truly lossless.": "このような段階はAACだった音声にしかないため、このFLACファイルはAACファイルから作られており、本当のロスレスではありません。",
+    "Made from AAC: it becomes an AAC file (.m4a) again.": "AACから作られているため、AACファイル（.m4a）に戻します。",
+    "The values that AAC had stored are read back out of the samples, so it is not encoded a second time.": "AACに保存されていた値をサンプルから読み戻すので、再エンコードはしません。",
+    "This takes longer than other fixes.": "ほかの修正より時間がかかります。",
+    "Back to AAC, its original format": "元の形式のAACに戻す",
+    "Re-scan it to see whether it can be fixed": "修正できるか調べるには再スキャンしてください",
+    "Fix to real resolution turns it back into AAC (.m4a), its original format: the values that AAC had stored are read back out of the samples, so it is not encoded a second time.": "「実際の解像度に修正」では、このファイルを元の形式のAAC（.m4a）に戻します。AACに保存されていた値をサンプルから読み戻すので、再エンコードはしません。",
+    "It then says honestly that it is AAC and takes much less space.": "修正後は正しくAACと表示され、容量もずっと小さくなります。",
+    "It was checked by an older version, which could not tell yet whether it was made from AAC.": "このファイルを調べたのは、AACから作られたかどうかをまだ判別できなかった古いバージョンです。",
+    "Re-scan it (right-click → Re-scan): if it was, Fix to real resolution can turn it back into AAC, its original format.": "再スキャンしてください（右クリック →「再スキャン」）。AACから作られていれば、「実際の解像度に修正」で元の形式のAACに戻せます。",
+    "Checked by an older version, which could not tell yet whether it was made from AAC.": "古いバージョンで調べたため、AACから作られたかどうかがまだわかりません。",
+    "Re-scan it (right-click → Re-scan): if it was, it can be turned back into AAC.": "再スキャンしてください（右クリック →「再スキャン」）。AACから作られていれば、AACに戻せます。",
+    "It was left as it is.": "元のまま残しました。",
+    "The new AAC file is shorter than the song, so the song was left as it is.": "新しいAACファイルが曲より短いため、曲は元のまま残しました。",
+    "It is AAC again, its original format: the values that AAC had stored were read back out of the samples, so it was not encoded a second time.": "元の形式のAACに戻りました。AACに保存されていた値をサンプルから読み戻したので、再エンコードはしていません。",
+    "1 file was turned back into AAC, the original format, without being encoded a second time.": "1個のファイルを、再エンコードせずに元の形式のAACに戻しました。",
+    "Turned 1 file back into AAC": "1個のファイルをAACに戻しました"
+  },
+  "patterns": {
+    "In {share:num} of its frequency bands the values sit exactly on the steps that AAC rounds them to, in AAC's frames of 1,024 samples (the first starts at sample {n:num}).": "周波数帯の{share}で、AACの1,024サンプルのフレーム（最初のフレームはサンプル{n}から）ごとの値が、AACが値を丸める段階とぴったり一致しています。",
+    "Only audio that was AAC has such steps, so this {codec} file was made from an AAC file and is not truly lossless.": "このような段階はAACだった音声にしかないため、この{codec}ファイルはAACファイルから作られており、本当のロスレスではありません。",
+    "{n:num} checked by an older version (re-scan them: those made from AAC can be turned back into AAC)": "{n}個は古いバージョンで調べたものです（再スキャンすると、AACから作られたものはAACに戻せます）",
+    "Less than {share:num} of the values that AAC had stored could be read back, so it cannot become AAC again without being encoded a second time.": "AACに保存されていた値の{share}未満しか読み戻せなかったため、再エンコードせずにAACに戻すことはできません。",
+    "The AAC file could not be written: {error}.": "AACファイルを書き出せませんでした：{error}。",
+    "The new AAC file does not sound the same (at {time}), so the song was left as it is.": "新しいAACファイルの音が同じではないため（{time}の位置）、曲は元のまま残しました。",
+    "The song's tags could not be written into the AAC file: {error}": "曲のタグをAACファイルに書き込めませんでした：{error}",
+    "{same:num} of the samples are the same as before, and the others are off by {off} dB at most.": "サンプルの{same}は以前と同じで、残りの違いは最大でも{off} dBです。",
+    "The samples are off by {off} dB at most.": "サンプルの違いは最大でも{off} dBです。",
+    "{n:num} files were turned back into AAC, the original format, without being encoded a second time.": "{n}個のファイルを、再エンコードせずに元の形式のAACに戻しました。",
+    "Turned {n:num} files back into AAC": "{n}個のファイルをAACに戻しました"
+  }
+}

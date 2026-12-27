@@ -608,6 +608,12 @@ settings! {
            when the file was upsampled from 44.1/48 kHz or made from a lossy file. 'Always 16-bit' converts \
            everything to 16-bit."), Choice, None, None,
         &["As detected", "16-bit for CD-sourced files", "Always 16-bit"];
+    fix_aac: String = s("Turn them back into AAC"), "Fixing", "Songs made from AAC",
+        s("A lossless file that was made from AAC still holds the exact values that AAC had stored. 'Turn them back into \
+           AAC' reads them back and writes the song as an AAC file (.m4a), its original format, without encoding it a \
+           second time: it sounds the same, takes much less space and no longer looks lossless. 'Keep their format' \
+           treats them as songs made from MP3, which stay lossless files."), Choice, None, None,
+        &["Turn them back into AAC", "Keep their format"];
     fix_suffix: String = s(" [{bits}-{rate}]"), "Fixing", "File name suffix",
         s("Added to the file name of fixed copies; {bits} and {rate} are replaced, e.g. 'Song [16-44.1].flac'. Only \
            used for copies; a replaced file keeps its name."), Str, None, None, NUMS;

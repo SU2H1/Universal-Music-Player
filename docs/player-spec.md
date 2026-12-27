@@ -4317,3 +4317,23 @@ is an add-on that says it is made for a phone too.
   for playing, its lyrics are asked of that computer.
 - **Older apps**: one before 1.17 would install Karaoke and have no way to open it. The list of add-ons therefore names the app's
   version in the key of the phone's file, which older apps do not know, so they say that the add-on is not made for them.
+
+## 2.61: songs made from AAC, found and turned back into AAC (built on 2026-12-27)
+
+The user, about an album of which 8 songs were called fake lossless and 5 lossless: "How is it possible that some songs in album
+are lossless while other's aren't.", "Same album, official vender but some are fake while some are real.", and, told that all of
+them were made from AAC: "If they are, let's have app convert to original format".
+
+### Settled while building
+
+- **What counts as made from AAC** is AAC's own steps in the samples, not only a cut-off in the spectrum. Songs whose cut-off was
+  found before keep their verdict; the new test only adds songs and says more about them ("AAC/44.1").
+- **Original format** means AAC with the values AAC had stored, not a new encoding, which would lose more of the sound. A song
+  where fewer than 90 % of them can be read back stays as it is, and is told so.
+- **The file changes its name** from .flac to .m4a, in the same folder. What the app knows of the song goes along, and so does a
+  song that is playing.
+- **The original** is kept, moved or deleted as the settings under Fixing say for every other fix, and the question before
+  deleting says that a small part of the samples differs inaudibly.
+- **Older results** cannot say whether a song was AAC, so a re-scan is offered, never forced.
+- **Turning it off**: "Songs made from AAC" → "Keep their format", in Settings → Fixing and in the Fix window.
+- **MP3** is not covered: its values are stored in another way. A song made from an MP3 stays marked as fake lossless.
