@@ -161,6 +161,11 @@ impl Connected {
         self.error.clear();
     }
 
+    /// Changes made here wait to be sent again.
+    pub(crate) fn has_unsent(&self) -> bool {
+        !self.unsent.is_empty()
+    }
+
     fn fetch(&mut self, since: Option<u64>) {
         self.fetching = true;
         self.seq += 1;
@@ -213,7 +218,7 @@ pub struct ConnLib {
     heard: bool,
     quiet: Option<Instant>,
     /// 2.53: the window was hidden at the last tick
-    hidden: bool,
+    pub(crate) hidden: bool,
     /// 2.55.1: the lyrics of its songs
     pub(crate) lyrics: crate::connlyrics::ConnLyrics,
     /// 2.58: Who's Listening? with the profiles of the other computer is open
@@ -223,6 +228,8 @@ pub struct ConnLib {
     pub tiles: Vec<(String, egui::Rect)>,
     /// 2.59: the song whose Properties are open (`connsong.rs`)
     pub(crate) song: Option<String>,
+    /// Android 1.13: left by itself while no song plays (`connidle.rs`)
+    pub(crate) rest: crate::connidle::Rest,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -245,6 +252,7 @@ impl Default for ConnLib {
             lyrics: Default::default(),
             picker: false,
             song: None,
+            rest: Default::default(),
             profile_button: None,
             tiles: vec![],
             tx,
@@ -384,6 +392,7 @@ impl Player {
     /// Asks the paired player at `location` for its library, in a thread of its own.
     fn start_connecting(&mut self, location: &str) -> bool {
         self.connlib.retry_at = None;
+        self.connlib.rest.over();
         let Some(link) = self.remote_link(location).cloned() else {
             self.connlib.error = tr!("Pair this computer with it first.").to_string();
             return false;
@@ -409,6 +418,7 @@ impl Player {
             realhires::applog::warning("Network", &format!("The library of {} could not be used: {error}", self.remote_name(location)));
         }
         self.connlib.asked = false;
+        self.connlib.rest.give_up();
         let kept = self.connlib.connected.is_none() && self.state.connected_library == location;
         if kept && worth_asking_again(&error) {
             self.connlib.retry_at = Some(Instant::now() + pause_after(self.connlib.tries, &error));
@@ -442,7 +452,12 @@ impl Player {
                 self.connlib.tries = 0;
                 self.connlib.retry_at = Some(Instant::now());
             }
+            if self.connlib.rest.left && self.connlib.connecting.is_none() {
+                let kept = self.state.connected_library.clone();
+                self.start_connecting(&kept); // Android 1.13: left by itself, and the app is opened again
+            }
         }
+        self.rest_tick(shown_again);
         if let Some(at) = self.connlib.retry_at.filter(|_| !hidden && self.connlib.connecting.is_none()) {
             let kept = self.state.connected_library.clone();
             if kept.is_empty() || self.connlib.connected.is_some() {
@@ -581,7 +596,7 @@ impl Player {
 
     /// Nothing of the library left behind plays on (its songs are not in the next one); the
     /// play of the song heard until now is kept first.
-    fn leave_playing(&mut self) {
+    pub(crate) fn leave_playing(&mut self) {
         self.flush_listening();
         self.engine.stop();
         self.now = None;
@@ -656,6 +671,7 @@ impl Player {
         self.connlib.connected = Some(connected);
         self.connlib.picker = ask;
         self.show_connected_moods(local.moods.unwrap_or_default());
+        self.back_to_paused(); // Android 1.13
         self.save_state();
         // 2.53: a connection made by itself leaves the page that is shown, unless it shows
         // something of the library left behind
@@ -825,23 +841,31 @@ impl Player {
 
     /// Back to this computer's own library.
     pub fn disconnect_library(&mut self) {
+        self.forget_paused();
+        self.leave_connected(false);
+    }
+
+    /// (`by_itself`: Android 1.13, `connidle.rs`)
+    pub(crate) fn leave_connected(&mut self, by_itself: bool) {
         // 2.55.1 (the user's ask of 2026-12-26, "VPN auto disconnects when disconnecting from
         // windows library"): the connection made for it ends too, unless songs play there (Play On)
         let key = self.remote_link(&self.state.connected_library).map(|l| l.key.clone()).unwrap_or_default();
-        self.leave_library();
+        self.leave_library(by_itself);
         // (nor while songs are downloaded from there: it ends after the last one)
         if !self.engine.on_computer() && !self.downloads_from(&key) {
             self.link.done_with(&key, true);
         }
     }
 
-    fn leave_library(&mut self) {
+    fn leave_library(&mut self, by_itself: bool) {
         self.connlib.connecting = None;
         self.connlib.error.clear();
         self.connlib.retry_at = None;
         self.connlib.ready = None;
         self.connlib.asked = false;
         self.connlib.tries = 0;
+        self.connlib.rest.over();
+        self.connlib.rest.give_up();
         self.state.connected_library.clear();
         if self.connlib.connected.is_none() {
             self.state_dirty = true; // (this computer's library was never left: its music goes on)
@@ -861,7 +885,10 @@ impl Player {
         self.likes_gen += 1;
         self.save_state();
         self.update_library();
-        self.go(Page::Library);
+        let stays = by_itself && (!shows_a_library(&self.page) || matches!(&self.page, Page::Network(_)));
+        if !stays {
+            self.go(Page::Library);
+        }
     }
 
     /// This computer's own likes, dislikes, playlists and play history, in place of those of the
@@ -1136,6 +1163,10 @@ impl Player {
             } else {
                 tr!("The library of {name} could not be used.", name = name).to_string()
             }
+        } else if c.rest.left {
+            buttons.push((tr!("Connect"), Act::Connect(at)));
+            // Android 1.13 (a tablet)
+            format!("{} {}", tr!("Disconnected from {name}.", name = name), tr!("No song played for 5 minutes."))
         } else {
             return;
         };
@@ -1181,7 +1212,7 @@ impl Player {
     /// Whether the bar above the pages is shown.
     pub fn connected_bar_shown(&self) -> bool {
         let c = &self.connlib;
-        c.connected.is_some() || c.connecting().is_some() || c.ready.is_some() || c.waiting() || !c.error.is_empty()
+        c.connected.is_some() || c.connecting().is_some() || c.ready.is_some() || c.waiting() || !c.error.is_empty() || c.rest.left
     }
 
     /// The bar's panel (called by `ui()` before the page).

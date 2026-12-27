@@ -1,0 +1,175 @@
+//! Android 1.13: the phone leaves the computer's library by itself, in the user's words of
+//! 2026-12-26: "After 5 minutes of not playing a song disconnect automatically".
+//!
+//! * `rest_tick()`: once no song has played for `IDLE`, the library is left as with Disconnect
+//!   (`rest_library()`): the phone's own is back, the connection ends, and the paused song's
+//!   notification goes.  Not while somebody uses the app (a touch in the last minute), while
+//!   songs are downloaded from there or a change made here could not be sent yet, or while the
+//!   computer itself is played on (Play On).
+//! * The choice of the library stays (`PlayerState::connected_library`), so the app connects by
+//!   itself when it is opened again, or at its next start, as it did before.  While it stays open
+//!   the line above the pages has Connect.
+//! * The paused song is there again then, where it was (`back_to_paused()`): with its Up Next
+//!   while the app has kept running, else with its album (`remote::Link::paused` in player.json).
+//! * Settings → Network → "Disconnect when no song plays" turns it off (`idle_disconnect`, the
+//!   user's "Add option to disable auto disconnect" of 2026-12-27).
+//! * Only on Android: a computer's window stays open all day.
+
+use std::time::{Duration, Instant, SystemTime};
+
+use realhires::connlib::code_of_url;
+use realhires::playqueue::PlayQueue;
+
+use crate::player::{Page, Player};
+
+/// How long no song has played when the phone leaves the computer's library.
+pub(crate) const IDLE: Duration = Duration::from_secs(5 * 60);
+
+/// What the paused song goes on with: Up Next, its name and its page.
+struct UpNext {
+    location: String,
+    queue: PlayQueue,
+    name: String,
+    page: Option<Page>,
+    /// the full-screen player was open
+    full: bool,
+}
+
+pub(crate) struct Rest {
+    /// after how long the library is left (None: never)
+    pub after: Option<Duration>,
+    /// since when no song plays: a phone that sleeps stops the first clock, not the second
+    quiet: Option<(Instant, SystemTime)>,
+    /// the last touch
+    touched: Option<Instant>,
+    /// the library was left by itself, and is not used again yet
+    pub left: bool,
+    up_next: Option<UpNext>,
+    /// Play was pressed outside the app (the widget): the song plays once it is back
+    play: bool,
+}
+
+impl Default for Rest {
+    fn default() -> Rest {
+        Rest { after: cfg!(target_os = "android").then_some(IDLE), quiet: None, touched: None, left: false, up_next: None, play: false }
+    }
+}
+
+impl Rest {
+    /// The library is used again, or the user left it.
+    pub fn over(&mut self) {
+        self.left = false;
+        self.quiet = None;
+    }
+
+    /// Nothing waits to be played again (the user disconnected, or the computer did not answer).
+    pub fn give_up(&mut self) {
+        self.play = false;
+    }
+}
+
+impl Player {
+    /// Each tick while another computer's library is in use.
+    pub(crate) fn rest_tick(&mut self, shown_again: bool) {
+        let Some(after) = self.connlib.rest.after.filter(|_| self.scanner.cfg.idle_disconnect) else {
+            self.connlib.rest.quiet = None; // (turned on again, the five minutes start then)
+            return;
+        };
+        let Some(c) = &self.connlib.connected else {
+            self.connlib.rest.quiet = None;
+            return;
+        };
+        let busy = self.is_playing() || self.engine.on_computer() || self.downloads_from(&c.key) || c.has_unsent();
+        if busy || shown_again {
+            self.connlib.rest.quiet = None;
+        }
+        // (while the app is hidden its input is that of the last frame)
+        let touched = !self.connlib.hidden
+            && self.ctx.input(|i| {
+                let typed = |e: &egui::Event| matches!(e, egui::Event::Text(_) | egui::Event::Key { .. } | egui::Event::Ime(_) | egui::Event::MouseWheel { .. });
+                i.pointer.any_down() || i.pointer.any_released() || i.any_touches() || i.events.iter().any(typed)
+            });
+        let rest = &mut self.connlib.rest;
+        if touched {
+            rest.touched = Some(Instant::now());
+        }
+        let (since, clock) = *rest.quiet.get_or_insert_with(|| (Instant::now(), SystemTime::now()));
+        let idle = since.elapsed().max(clock.elapsed().unwrap_or_default());
+        let used = rest.touched.is_some_and(|t| t.elapsed() < after / 5);
+        if idle >= after && !used {
+            self.rest_library();
+        }
+    }
+
+    /// Leaves the computer's library by itself; what was paused is kept.
+    fn rest_library(&mut self) {
+        let Some(c) = &self.connlib.connected else { return };
+        let (location, name) = (c.location.clone(), c.name.clone());
+        let now = self.now.as_ref().filter(|n| n.active && self.connlib.owns(&n.path)).map(|n| n.path.clone());
+        let paused = now.and_then(|p| code_of_url(&p)).map(|code| (code, self.engine.position().unwrap_or(0.0)));
+        let up_next = self.queue.take().filter(|_| paused.is_some()).map(|queue| UpNext {
+            location: location.clone(),
+            queue,
+            name: self.queue_name.clone(),
+            page: self.queue_page.clone(),
+            full: self.full_screen.is_some(),
+        });
+        self.leave_full_screen();
+        self.leave_connected(true);
+        realhires::applog::info("Network", &format!("The library of {name} was left by itself: no song had played for a while."));
+        self.connlib.rest.left = true;
+        self.connlib.rest.up_next = up_next;
+        self.state.connected_library = location.clone();
+        if let Some(l) = self.state.remote_links.iter_mut().find(|l| l.location == location) {
+            l.paused = paused;
+        }
+        self.save_state();
+    }
+
+    /// The song that was paused when the library was left by itself is there again, where it was.
+    pub(crate) fn back_to_paused(&mut self) {
+        let play = std::mem::take(&mut self.connlib.rest.play);
+        let up_next = self.connlib.rest.up_next.take();
+        let Some(location) = self.connlib.connected.as_ref().map(|c| c.location.clone()) else { return };
+        let link = self.state.remote_links.iter_mut().find(|l| l.location == location);
+        let Some((code, at)) = link.and_then(|l| l.paused.take()) else { return };
+        self.state_dirty = true;
+        let song = self.lib.tracks.iter().find(|t| code_of_url(&t.path).is_some_and(|c| c == code));
+        let Some(path) = song.map(|t| t.path.clone()) else { return };
+        match up_next.filter(|u| u.location == location && u.queue.current() == Some(path.as_str())) {
+            Some(mut u) => {
+                u.queue.set_library(self.lib.songs.clone());
+                self.queue = Some(u.queue);
+                self.queue_gen += 1;
+                self.queue_name = u.name;
+                self.queue_page = u.page;
+                if u.full && self.full_screen.is_none() {
+                    self.toggle_full_screen(); // (it closes again when another page is opened now)
+                }
+            }
+            None => self.queue_its_album(&path),
+        }
+        self.play_path_at(&path, at, !play);
+    }
+
+    /// The user disconnected: the paused song of that library is not kept.
+    pub(crate) fn forget_paused(&mut self) {
+        self.connlib.rest.up_next = None;
+        let location = &self.state.connected_library;
+        if let Some(l) = self.state.remote_links.iter_mut().find(|l| l.location == *location) {
+            l.paused = None;
+        }
+    }
+
+    /// Play, pressed outside the app after the library was left with a paused song: that song goes
+    /// on once the library is back.  False: there is none.
+    pub(crate) fn play_paused_there(&mut self) -> bool {
+        let location = self.state.connected_library.clone();
+        if !self.connlib.rest.left || self.remote_link(&location).is_none_or(|l| l.paused.is_none()) {
+            return false;
+        }
+        self.connect_library(&location);
+        self.connlib.rest.play = true;
+        true
+    }
+}

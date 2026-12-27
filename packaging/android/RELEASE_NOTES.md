@@ -1,6 +1,9 @@
 ## What's new in <version>
 
-- When your PC runs a version older than 2.58.0, the phone can't show the moods of its songs. **Properties…** now says which version the PC needs, instead of "Not analysed yet". After the update, the moods are there.
+- The phone **disconnects from your PC's library by itself** when no song has played for 5 minutes. Your phone's own library is back then, and the notification of the paused song is gone.
+- Open the app again, and it connects by itself, with the paused song where you left it. If the app was open all the time, tap **Connect** at the top.
+- It stays connected while you use the app, while songs are being downloaded from the PC, and while the PC itself plays for you with **Play On**.
+- To stay connected all the time, turn off **Settings → Network → Disconnect when no song plays**.
 
 ## Download and install
 
