@@ -67,6 +67,7 @@ pub(crate) fn office(tmp: &std::path::Path, songs: &[Track]) -> Office {
         moods: Some([analysed.clone(), analysed]),
         profiles: list.profiles.clone(),
         profile: FIRST.into(),
+        instrumental: None,
         songs_generation: 1,
     };
     hub.set_offer(Some(offer.clone()));

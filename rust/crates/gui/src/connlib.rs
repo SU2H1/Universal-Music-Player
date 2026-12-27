@@ -37,7 +37,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{Frame, Margin, RichText, Ui};
-use realhires::connlib::{self, Change, Data, Snapshot};
+use realhires::connlib::{self, Change, Data, Marks, Snapshot};
 use realhires::moods::Mood;
 use realhires::musiclib::{Library, Track};
 use realhires::profiles::{self, Profile};
@@ -62,6 +62,8 @@ const MADE_SOON: Duration = Duration::from_millis(700);
 const MADE_LATE: Duration = Duration::from_secs(20);
 /// 2.58: the version from which on a computer tells its moods.
 pub(crate) const MOODS_SINCE: &str = "2.58.0";
+/// 2.59.1: ... and the songs marked instrumental.
+pub(crate) const MARKS_SINCE: &str = "2.59.1";
 /// 2.53: how long the music must have stopped before a library that connected by itself opens.
 const QUIET: Duration = Duration::from_secs(60);
 
@@ -93,6 +95,26 @@ enum Job {
 enum Msg {
     Fetched { location: String, seq: u64, result: Result<Option<Snapshot>, String> },
     Sent { location: String, result: Result<(), String>, whose: String, changes: Vec<Change> },
+}
+
+/// 2.59.1: whether the other computer tells its songs' instrumental marks (`connlib::Marks`).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Told {
+    /// not at all: it has an older version
+    No,
+    /// it is still reading them
+    Reading,
+    Yes,
+}
+
+impl Told {
+    fn of(marks: &Marks) -> Told {
+        match marks {
+            Marks::Untold => Told::No,
+            Marks::Reading => Told::Reading,
+            Marks::Songs(_) => Told::Yes,
+        }
+    }
 }
 
 /// The library of another computer in use.
@@ -141,6 +163,8 @@ pub struct Connected {
     moods_with: BTreeMap<String, Vec<String>>,
     /// 2.59: that computer tells its audiobooks and takes changes of them
     pub tells_audiobooks: bool,
+    /// 2.59.1: ... and which of its songs are marked instrumental
+    pub(crate) marks: Told,
     /// Android 1.12: what this phone has pinned to Home of its own songs, back on Disconnect
     own_home: remote::Home,
 }
@@ -628,6 +652,8 @@ impl Player {
         }
         self.show_connected_tracks(local.tracks);
         self.connected_home_follows();
+        self.autolists.forget_connected(); // 2.59.1
+        self.autolists.take_connected(&local.instrumental);
         self.autolists.gen += 1;
         self.history_gen += 1;
         self.likes_gen += 1;
@@ -659,6 +685,7 @@ impl Player {
             moods_with: self.state.song_moods.clone(),
             making: None,
             tells_audiobooks: local.tells_audiobooks,
+            marks: Told::of(&local.instrumental),
             own_home,
         };
         connected.take_profiles(snap.profiles, snap.profile);
@@ -713,6 +740,8 @@ impl Player {
         let c = self.connlib.connected.as_mut().unwrap();
         let updated = std::mem::replace(&mut c.tells_moods, local.moods.is_some()) != local.moods.is_some();
         c.tells_audiobooks = local.tells_audiobooks;
+        c.marks = Told::of(&local.instrumental);
+        self.autolists.take_connected(&local.instrumental);
         c.moods_with = local.data.song_moods.clone();
         let moods = local.moods.unwrap_or_default(); // (none any more: an older version was started there)
         if updated || own_moods != local.data.own_moods || moods != *self.moods.map {
@@ -972,6 +1001,8 @@ impl Player {
         self.lib.gen.hash(&mut h);
         self.remote.songs_gen.hash(&mut h);
         self.moods_key().hash(&mut h); // 2.58 (while songs are analysed, once it is done)
+        let instrumental = self.instrumental_told(); // 2.59.1
+        (instrumental.is_some(), self.autolists.gen).hash(&mut h);
         for p in &profiles {
             (&p.id, &p.name, &p.colour, &p.picture).hash(&mut h);
         }
@@ -985,6 +1016,7 @@ impl Player {
             data,
             history: self.history.as_ref().map(|l| l.path.clone()),
             moods: Some([self.moods.map.clone(), self.moods.analysed.clone()]),
+            instrumental,
             profiles,
             profile,
             songs_generation,

@@ -1,15 +1,8 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.59.0
+## What's new in 2.59.1
 
-### More for the songs of another computer's library
-
-When a phone or another computer uses this computer's library:
-
-- **Add to Audiobooks** and **Remove from Audiobooks** work there and are saved here. Songs that are audiobooks here now stay out of All Songs there too.
-- **Properties…** in a song's menu shows its tags, format, size, plays and mood. Tags, lyrics and covers are still edited on the computer that has the songs.
-
-On the phone this needs Android 1.12.0, on another computer 2.59.0.
+- **Leave out instrumental songs works for devices that use this computer's library.** A phone or another computer did not learn which of the songs here are marked instrumental, so they still came up in its shuffle. This computer now tells them, and the **Instrumental** playlist there shows them. On the phone this needs Android 1.15.1, on another computer 2.59.1.
 
 ## Download
 

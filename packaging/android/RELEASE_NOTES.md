@@ -1,8 +1,9 @@
 ## What's new in <version>
 
-- **Home's 3 × 3: a tap plays songs like the one you tapped.** The song plays first, and then 50 songs from your whole library that go with it, chosen at that moment: by artist, genre, mood, tempo and decade, what you like and what you have not heard lately. Before, only the songs of the 3 × 3 played. Each tap makes another list, and **Up Next** shows it. With your PC's library in use, the songs come from the PC's library.
-- The songs played last on Home in the **Mainstream**, **Ethical** and **Skin Head** layouts do the same.
-- If shuffle is on **All songs in the library**, such a tap changes it to **Songs in this list**, so that this list plays.
+Two faults are fixed:
+
+- **Leave out instrumental songs works with your PC's library.** Songs marked instrumental on the PC still came up in shuffle on the phone, because the phone never learned which songs are marked. With version 2.59.1 or newer on the PC they are left out of shuffle and the mixes, and the **Instrumental** playlist shows them. With an older version on the PC, a marked song that would come next is passed over before it begins. The mark is made on the PC: **⋯ → Mark as Instrumental**, or by the lyrics download when LRCLIB lists the song as instrumental.
+- **Remember where songs were played uses the phone's own location.** Until now the place came from the internet address, which on Wi-Fi is often a city far away. Android asks you once whether the app may know the phone's approximate location. If you do not allow it, everything stays as it was, and **Settings → Playback → Allow Location…** asks again. This matters only while **Remember where songs were played** is on.
 
 ## Download and install
 

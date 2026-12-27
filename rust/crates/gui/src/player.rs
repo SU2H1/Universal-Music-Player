@@ -4243,6 +4243,7 @@ impl Player {
         self.play_on_tick();
         self.remote_tick();
         self.connlib_tick();
+        self.autolists_tick(); // 2.59.1: the next song may be one to leave out
         self.device_eq_tick();
         self.video_tick(ctx); // 2.57
         self.keep_awake(false); // 2.52

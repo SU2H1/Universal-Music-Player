@@ -215,6 +215,8 @@ fn core_texts() -> Vec<String> {
     out.extend(realhires::download::SENTENCES.iter().map(|s| s.to_string()));
     // 2.16: the connected library's sentences
     out.extend(realhires::connlib::SENTENCES.iter().map(|s| s.to_string()));
+    // Android 1.15.1: why the phone does not know where it is
+    out.extend(realhires::places::OWN_SENTENCES.iter().map(|s| s.to_string()));
     // 2.18: the ReplayGain scanner's sentences
     out.extend(realhires::rgscan::SENTENCES.iter().map(|s| s.to_string()));
     // 2.19: the converter's sentences

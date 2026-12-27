@@ -16,16 +16,23 @@
 //!   LRCGET's instrumental mark (Mark as Instrumental, or LRCLIB's answer).  The marks are
 //!   read in a thread once the page or its count is wanted, then kept up to date from the
 //!   lyrics saved or taken off (`App::lyrics_touched`).
+//! - 2.59.1: while another computer's library is in use, its songs' marks come from that
+//!   computer (`connlib::Marks`), which reads them once a device asked for its library; from an
+//!   older version, song by song with the lyrics (`connlyrics.rs`).
 
 use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
 use egui::{RichText, Ui};
+use realhires::connlib::Marks;
 use realhires::i18n;
 use realhires::musiclib::{self, Track};
+use realhires::netshare::short_name;
 use realhires::tr;
+use realhires::upnp::is_network_path;
 
+use crate::connlib::Told;
 use crate::icons::Icon;
 use crate::look::Palette;
 use crate::pagesearch::of_count;
@@ -41,7 +48,7 @@ pub struct AutoLists {
     /// the library without its audiobooks, for (library, `gen`); None while it has none
     music: Option<((u64, u64), Option<Arc<Vec<Track>>>)>,
     /// the songs marked instrumental
-    pub instrumental: HashSet<String>,
+    pub instrumental: Arc<HashSet<String>>,
     /// the songs whose lyrics were read for the mark
     checked: HashSet<String>,
     /// the marks of the songs not checked yet, read in a thread
@@ -63,6 +70,45 @@ pub struct AutoLists {
 /// Whether `path`'s lyrics are LRCGET's instrumental mark.
 fn marked(path: &str) -> bool {
     matches!(realhires::lyrics::read_lyrics_file(path), Some((realhires::lyrics::Status::Instrumental, _, _)))
+}
+
+impl AutoLists {
+    /// Takes in whether the song is marked instrumental; returns whether that is news.
+    fn mark(&mut self, path: String, is: bool) -> bool {
+        if is == self.instrumental.contains(&path) {
+            return false;
+        }
+        let songs = Arc::make_mut(&mut self.instrumental);
+        if is {
+            songs.insert(path)
+        } else {
+            songs.remove(&path)
+        }
+    }
+
+    /// 2.59.1: what the computer whose library is in use tells of its songs' marks.
+    pub(crate) fn take_connected(&mut self, marks: &Marks) {
+        let Marks::Songs(songs) = marks else { return };
+        let mut all: HashSet<String> = self.instrumental.iter().filter(|p| !is_network_path(p)).cloned().collect();
+        all.extend(songs.iter().cloned());
+        if all != *self.instrumental {
+            self.instrumental = Arc::new(all);
+            self.gen += 1;
+        }
+    }
+
+    /// 2.59.1: the other computer's lyrics of its song at the address `path` are the mark, or are not.
+    /// Returns whether that is news.
+    pub(crate) fn connected_mark(&mut self, path: &str, is: bool) -> bool {
+        let news = self.mark(path.to_string(), is);
+        self.gen += u64::from(news);
+        news
+    }
+
+    /// 2.59.1: another library is opened: nothing is known of its songs.
+    pub(crate) fn forget_connected(&mut self) {
+        self.take_connected(&Marks::Songs(vec![]));
+    }
 }
 
 impl Player {
@@ -144,25 +190,24 @@ impl Player {
     /// thread's answers, the songs whose lyrics changed, and the songs added to the library.
     pub fn autolists_tick(&mut self) {
         let leave_out = self.scanner.cfg.leave_out_instrumental; // issue #13 item 35
-        self.autolists.wanted |= leave_out;
+        // 2.59.1: ... and once a device wants the library, which has them told
+        self.autolists.wanted |= leave_out || self.remote.hub.as_ref().is_some_and(|h| h.library_asked());
         let touched = std::mem::take(&mut self.scanner.lyrics_touched);
         let mut changed = false;
         for path in touched {
-            if !self.autolists.checked.contains(&path) && !self.autolists.wanted {
+            if is_network_path(&path) || (!self.autolists.checked.contains(&path) && !self.autolists.wanted) {
                 continue; // read with the rest once the page is wanted
             }
             let now = marked(&path);
             self.autolists.checked.insert(path.clone());
-            changed |= if now { self.autolists.instrumental.insert(path) } else { self.autolists.instrumental.remove(&path) };
+            changed |= self.autolists.mark(path, now);
         }
         if let Some(rx) = &self.autolists.rx {
             match rx.try_recv() {
                 Ok(found) => {
                     for (path, is) in found {
-                        if is {
-                            changed |= self.autolists.instrumental.insert(path.clone());
-                        }
-                        self.autolists.checked.insert(path);
+                        self.autolists.checked.insert(path.clone());
+                        changed |= is && self.autolists.mark(path, true);
                     }
                     self.autolists.rx = None;
                 }
@@ -172,8 +217,8 @@ impl Player {
         }
         if self.autolists.wanted && self.autolists.rx.is_none() && self.autolists.seen != Some(self.lib.gen) && !self.reading_library() {
             self.autolists.seen = Some(self.lib.gen);
-            let todo: Vec<String> =
-                self.lib.tracks.iter().filter(|t| !self.autolists.checked.contains(&t.path)).map(|t| t.path.clone()).collect();
+            let unread = |t: &&Track| !is_network_path(&t.path) && !self.autolists.checked.contains(&t.path);
+            let todo: Vec<String> = self.lib.tracks.iter().filter(unread).map(|t| t.path.clone()).collect();
             if !todo.is_empty() {
                 let (tx, rx) = mpsc::channel();
                 let ctx = self.ctx.clone();
@@ -189,7 +234,7 @@ impl Player {
             self.autolists.gen += 1;
         }
         if self.autolists.left_out_for != Some((leave_out, self.autolists.gen)) {
-            let songs = if leave_out { Arc::new(self.autolists.instrumental.clone()) } else { Arc::default() };
+            let songs = if leave_out { self.autolists.instrumental.clone() } else { Arc::default() };
             if *songs != *self.autolists.left_out {
                 self.autolists.left_out = songs.clone();
                 self.autolists.gen += 1; // (the mixes are made again)
@@ -204,7 +249,17 @@ impl Player {
 
     /// Whether the marks are still being read (the Instrumental page says so).
     pub fn instrumental_reading(&self) -> bool {
+        self.connlib.connected.as_ref().is_some_and(|c| c.marks == Told::Reading) || self.own_marks_reading()
+    }
+
+    fn own_marks_reading(&self) -> bool {
         self.autolists.rx.is_some() || (self.autolists.wanted && self.autolists.seen != Some(self.lib.gen))
+    }
+
+    /// 2.59.1: the songs of this library marked instrumental, for the devices that use it (None:
+    /// they are not read, or not all of them).
+    pub(crate) fn instrumental_told(&self) -> Option<Arc<HashSet<String>>> {
+        (self.autolists.wanted && !self.own_marks_reading()).then(|| self.autolists.instrumental.clone())
     }
 
     /// The number of songs marked instrumental, for the Library page (starts reading them).
@@ -321,12 +376,16 @@ impl Player {
             return;
         }
         if list.is_empty() {
-            let hint = if books {
-                tr!("Audiobooks appear here: songs whose genre is Audiobook or Spoken Word, .m4b files, and songs you add with Add to Audiobooks in a song's menu. They stay out of All Songs, the For You mixes, Moods and shuffling the whole library.")
-            } else if self.instrumental_reading() {
-                tr!("Looking for the songs marked instrumental…")
+            let hint = if self.instrumental_reading() {
+                tr!("Looking for the songs marked instrumental…").to_string()
+            } else if let Some(c) = self.connlib.connected.as_ref().filter(|c| c.marks == Told::No) {
+                tr!(
+                    "The songs of {name} marked instrumental are shown here once it has version {version} or newer.",
+                    name = short_name(&c.name),
+                    version = crate::connlib::MARKS_SINCE
+                )
             } else {
-                tr!("Songs marked instrumental appear here. Mark a song with Mark as Instrumental in its menu, or several chosen songs at once.")
+                tr!("Songs marked instrumental appear here. Mark a song with Mark as Instrumental in its menu, or several chosen songs at once.").to_string()
             };
             ui.label(RichText::new(hint).color(pal.secondary));
             return;

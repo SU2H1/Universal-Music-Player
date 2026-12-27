@@ -28,7 +28,7 @@
 //! * 2.55.1: `/lyrics/<code>` gives a song's lyrics to a paired copy ([`lyrics`]), which plays
 //!   the song but cannot read the files next to it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -662,6 +662,8 @@ pub struct Hub {
     report: RwLock<(crate::playthere::Report, Option<Instant>)>,
     /// 2.53: when that copy last asked or ordered something
     heard: Mutex<Option<Instant>>,
+    /// 2.59.1: a paired device asked for the library
+    library_asked: AtomicBool,
 }
 
 /// 2.16: what the player offers paired computers of its library (`share_library` on).
@@ -680,7 +682,9 @@ pub struct Offer {
     /// 2.58: this computer's profiles (none: they are off), and the one in use, whose `data` this is
     pub profiles: Vec<crate::profiles::Profile>,
     pub profile: String,
-    /// 2.58: changes whenever the songs or their analysis change
+    /// 2.59.1: the songs marked instrumental (None: they are still being read)
+    pub instrumental: Option<Arc<HashSet<String>>>,
+    /// 2.58: changes whenever the songs, their analysis or their instrumental marks change
     pub songs_generation: u64,
 }
 
@@ -722,6 +726,7 @@ impl Hub {
             play_on: Mutex::new(vec![]),
             report: RwLock::new((Default::default(), None)),
             heard: Mutex::new(None),
+            library_asked: AtomicBool::new(false),
         })
     }
 
@@ -811,6 +816,12 @@ impl Hub {
         self.linked_only.store(on, Ordering::Relaxed);
     }
 
+    /// 2.59.1: whether a paired device asked for the library since the app was started: only then
+    /// are the songs' instrumental marks read for it.
+    pub fn library_asked(&self) -> bool {
+        self.library_asked.load(Ordering::Relaxed)
+    }
+
     /// The library offered to the paired device `to`.
     fn offer_to(&self, to: Option<&Paired>) -> Option<Offer> {
         let its = !self.linked_only.load(Ordering::Relaxed) || to.is_some_and(|p| !p.key.is_empty());
@@ -823,6 +834,9 @@ impl Hub {
     fn library(&self, to: Option<&Paired>, since: Option<u64>, whose: &str, have: &crate::connlib::Have) -> Option<Option<String>> {
         use crate::{connlib, moods, musiclib, profiles};
         let mut offer = self.offer_to(to)?;
+        if !self.library_asked.swap(true, Ordering::Relaxed) {
+            self.wake();
+        }
         let file = offer.history.clone();
         let history = || musiclib::Library::open(file.as_deref()).ok();
         let other = offer.profiles.iter().find(|p| p.id == whose && p.id != offer.profile).map(|p| p.id.clone());
@@ -857,6 +871,7 @@ impl Hub {
         if let Some([shown, _]) = &offer.moods {
             snap = snap.with_moods(songs.tracks(), &offer.data, shown);
         }
+        snap = snap.with_instrumental(songs.tracks(), offer.instrumental.as_deref());
         (snap.profiles, snap.profile) = (offer.profiles, offer.profile);
         Some(Some(snap.to_json_without(have)))
     }

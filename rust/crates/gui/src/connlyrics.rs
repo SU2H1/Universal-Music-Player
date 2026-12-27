@@ -89,6 +89,11 @@ impl Player {
             l.asking -= 1;
             match result {
                 Ok(lyrics) => {
+                    // 2.59.1: so a song marked instrumental is passed over before it begins, though
+                    // an older version there does not tell the marks with its library
+                    if self.autolists.connected_mark(&path, matches!(lyrics, Some((Status::Instrumental, _)))) {
+                        self.ctx.request_repaint(); // (the next song is another one now)
+                    }
                     let news = l.of(&path) != lyrics;
                     l.keep(path.clone(), lyrics);
                     if news && self.lyrics.as_ref().is_some_and(|(p, _, _)| *p == path) {

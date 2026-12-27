@@ -20,6 +20,8 @@
 //!   lists of any of them, whichever is in use there, and its changes say whose they are.
 //! * 2.59 (the user's report of 2026-12-26, "limited options for ..."): the songs the user made
 //!   audiobooks, or took out of them, for every profile (`PlayerState::audiobooks`).
+//! * 2.59.1 (the user's report of 2026-12-27, "I selected no instrumentals for shuffle but I got
+//!   it"): the songs marked instrumental ([`Marks`]), read once a device asks for the library.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -274,10 +276,42 @@ pub struct Snapshot {
     /// 2.59: the user's choices for the audiobooks, by code (None: from an older version, which
     /// does not tell them)
     pub audiobooks: Option<BTreeMap<String, bool>>,
+    /// 2.59.1: the songs marked instrumental, by code
+    pub instrumental: Marks,
     /// 2.58: that computer's profiles (none: they are off there, or it is an older version), and
     /// the id of the one whose likes, playlists, moods and plays these are
     pub profiles: Vec<Profile>,
     pub profile: String,
+}
+
+/// 2.59.1: the songs with LRCGET's instrumental mark, which stands in the lyrics file next to a
+/// song or in its tags, where only the computer that has the songs can read it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Marks {
+    /// that computer has an older version, which does not tell them
+    #[default]
+    Untold,
+    /// it is still reading them
+    Reading,
+    Songs(Vec<String>),
+}
+
+impl Marks {
+    /// `songs` turned into what `f` makes of each (codes into addresses).
+    fn map(&self, f: impl Fn(&String) -> Option<String>) -> Marks {
+        match self {
+            Marks::Songs(songs) => Marks::Songs(songs.iter().filter_map(f).collect()),
+            other => other.clone(),
+        }
+    }
+
+    fn from_json(v: Option<&Value>) -> Marks {
+        match v {
+            None => Marks::Untold,
+            Some(Value::Array(a)) => Marks::Songs(a.iter().filter_map(Value::as_str).map(str::to_string).collect()),
+            Some(_) => Marks::Reading,
+        }
+    }
 }
 
 /// The snapshot in the terms of the computer that shows it: every path is the song's
@@ -293,6 +327,8 @@ pub struct Local {
     pub moods: Option<HashMap<String, Mood>>,
     /// 2.59: whether that computer tells its audiobooks (they are in `data`)
     pub tells_audiobooks: bool,
+    /// 2.59.1: the songs marked instrumental there
+    pub instrumental: Marks,
 }
 
 impl Snapshot {
@@ -327,6 +363,7 @@ impl Snapshot {
             plays,
             moods: None,
             audiobooks: Some(data.audiobooks.iter().filter_map(|(p, v)| Some((code_of.get(p.as_str())?.clone(), *v))).collect()),
+            instrumental: Marks::Untold,
             profiles: vec![],
             profile: String::new(),
         }
@@ -335,6 +372,18 @@ impl Snapshot {
     /// 2.58: with the moods, `shown` being each song's as this computer shows it.
     pub fn with_moods(mut self, tracks: &[Track], data: &Data, shown: &HashMap<String, Mood>) -> Snapshot {
         self.moods = Some(Moods::of(tracks, data, shown));
+        self
+    }
+
+    /// 2.59.1: with the songs marked instrumental (None: they are still being read).
+    pub fn with_instrumental(mut self, tracks: &[Track], marked: Option<&HashSet<String>>) -> Snapshot {
+        self.instrumental = match marked {
+            None => Marks::Reading,
+            Some(m) => {
+                let own = tracks.iter().filter(|t| m.contains(&t.path) && !crate::upnp::is_network_path(&t.path));
+                Marks::Songs(own.map(|t| song_hash(&t.path)).collect())
+            }
+        };
         self
     }
 
@@ -374,6 +423,10 @@ impl Snapshot {
             .put_if("moods_mark", !moods_mark.is_empty(), || moods_mark.as_str().into())
             .put_if("audiobooks", self.audiobooks.is_some(), || {
                 Value::Object(self.audiobooks.iter().flatten().map(|(c, v)| (c.clone(), Value::Bool(*v))).collect())
+            })
+            .put_if("instrumental", self.instrumental != Marks::Untold, || match &self.instrumental {
+                Marks::Songs(codes) => strs(codes),
+                _ => Value::Null,
             })
             .put_if("profiles", !self.profiles.is_empty(), || crate::profiles::shared_json(&self.profiles))
             .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
@@ -438,6 +491,7 @@ impl Snapshot {
             plays,
             moods,
             audiobooks: v.get("audiobooks").and_then(Value::as_object).map(|o| o.iter().filter_map(|(c, v)| Some((c.clone(), v.as_bool()?))).collect()),
+            instrumental: Marks::from_json(v.get("instrumental")),
             profiles: crate::profiles::shared_from(v.get("profiles")),
             profile: v.get("profile").and_then(Value::as_str).unwrap_or("").to_string(),
         };
@@ -486,6 +540,7 @@ impl Snapshot {
             plays: self.plays.iter().filter_map(|p| Some(Play { path: url(&p.path)?, ..p.clone() })).collect(),
             moods: moods.map(|m| m.shown.iter().filter_map(|(c, v)| Some((of_code(c)?, v.clone()))).collect()),
             tells_audiobooks: self.audiobooks.is_some(),
+            instrumental: self.instrumental.map(of_code),
         }
     }
 }
@@ -943,6 +998,20 @@ mod tests {
         // what is refused changes nothing
         let refused = [Change::OwnMood { old: None, name: "Focus".into(), auto: false }, Change::DeleteOwnMood { name: "?".into() }, Change::SongMoods { code: "?".into(), choices: vec![] }];
         assert_eq!(apply(&refused, &mut pc, &path_of), Applied::default());
+    }
+
+    /// 2.59.1: the songs marked instrumental, by code there and by address here.
+    #[test]
+    fn instrumental_marks_are_told() {
+        let track = |p: &str| Track { path: p.into(), title: p.into(), ..Default::default() };
+        let tracks = [track("/m/a.flac"), track("/m/b.flac"), track("http://h/c.flac")];
+        let told = |snap: Snapshot| Snapshot::from_json(&snap.to_json()).unwrap().for_host("h").instrumental;
+        let snap = || Snapshot::of("PC", 1, 80, &tracks, &Data::default(), &[]);
+        assert_eq!(told(snap()), Marks::Untold, "an older version");
+        assert_eq!(told(snap().with_instrumental(&tracks, None)), Marks::Reading);
+        assert_eq!(told(snap().with_instrumental(&tracks, Some(&HashSet::new()))), Marks::Songs(vec![]));
+        let marked = ["/m/b.flac", "/m/gone.flac", "http://h/c.flac"].map(String::from).into();
+        assert_eq!(told(snap().with_instrumental(&tracks, Some(&marked))), Marks::Songs(vec![media_url("h", 80, &song_hash("/m/b.flac"), "flac")]));
     }
 
     /// 2.59: the user's choices for the audiobooks, there and back.

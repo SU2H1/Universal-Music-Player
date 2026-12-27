@@ -1,0 +1,12 @@
+{
+  "strings": {
+    "The songs of {name} marked instrumental are shown here once it has version {version} or newer.": "{name}の曲のうちインストゥルメンタルの印があるものは、そのコンピュータがバージョン{version}以降になるとここに表示されます。",
+    "The phone's location is turned off.": "スマートフォンの位置情報がオフになっています。",
+    "The phone does not know where it is now.": "スマートフォンの現在地がわかりません。",
+    "The phone could not find the name of the place it is in.": "現在地の地名を取得できませんでした。",
+    "What is used: this phone's approximate location, asked of Android while the app is open, at most every 15 minutes while music plays. Android finds the name of the town, on most phones with a service of Google; no song, path or tag is sent. The place is kept with each play, on this phone or, for a song of a computer's library, on that computer.": "使われる情報：このスマートフォンのおおよその位置情報です。アプリを開いているときに、音楽の再生中は最短15分ごとにAndroidから取得します。地名はAndroidが調べ、多くの機種ではGoogleのサービスが使われます。曲、パス、タグは送信されません。場所は再生履歴とともに、このスマートフォンに、コンピュータのライブラリの曲の場合はそのコンピュータに保存されます。",
+    "What is sent: one request to {host}, with the app's name, when the app starts and at most every 2 hours while music plays. The service sees this phone's IP address; no song, path or tag is sent. The place is kept with each play, on this phone or, for a song of a computer's library, on that computer.": "送信される内容：アプリの起動時と、音楽の再生中は最短2時間ごとに、アプリ名を付けたリクエストを{host}に1回送ります。サービスにはこのスマートフォンのIPアドレスが伝わりますが、曲、パス、タグは送信されません。場所は再生履歴とともに、このスマートフォンに、コンピュータのライブラリの曲の場合はそのコンピュータに保存されます。",
+    "This is where the phone's internet connection is registered, which can be far from where the phone is. Allow the phone's own location to have the right place.": "これはスマートフォンのインターネット回線の登録地で、実際の現在地から遠く離れていることがあります。正しい場所を記録するには、位置情報の使用を許可してください。",
+    "Allow Location…": "位置情報を許可…"
+  }
+}

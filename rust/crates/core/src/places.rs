@@ -453,6 +453,34 @@ pub fn lookup_now(client: &mut GeoClient) -> (Option<Place>, String) {
 
 // ---------------------------------------------------------------- when to ask ---
 
+/// Android 1.15.1: the answer of the phone's own location (`Where.java`): the lines "ok", city,
+/// region, country, country code, latitude and longitude, or one line that says why there is none.
+pub fn parse_own(answer: &str) -> Result<Place, String> {
+    let mut lines = answer.lines();
+    let status = lines.next().unwrap_or("");
+    if status == "ok" {
+        let l: Vec<&str> = lines.collect();
+        let at = |i: usize| l.get(i).copied().unwrap_or("");
+        let number = |i: usize| at(i).trim().parse::<f64>().ok().map(Value::Float);
+        // (to two places, about a kilometre: the location is no more exact than that)
+        if let Some(p) = make_place(at(0), at(1), at(2), at(3), number(4).as_ref(), number(5).as_ref()) {
+            return Ok(p);
+        }
+    }
+    Err(match status {
+        "off" => OWN_OFF,
+        "ok" | "unnamed" => OWN_UNNAMED,
+        _ => OWN_NONE,
+    }
+    .into())
+}
+
+/// Why the phone has no place of its own (each has its Japanese).
+pub const OWN_OFF: &str = "The phone's location is turned off.";
+pub const OWN_NONE: &str = "The phone does not know where it is now.";
+pub const OWN_UNNAMED: &str = "The phone could not find the name of the place it is in.";
+pub const OWN_SENTENCES: [&str; 3] = [OWN_OFF, OWN_NONE, OWN_UNNAMED];
+
 /// The place the plays are stored with, and when to look it up again (Python
 /// `PlaceCache`): at once the first time, then only while music plays and
 /// REFRESH_S after the last lookup began, never before a Retry-After.
@@ -473,12 +501,17 @@ impl PlaceCache {
     }
 
     pub fn due(&self, now: f64, playing: bool, not_before: f64) -> bool {
+        self.due_every(REFRESH_S, now, playing, not_before)
+    }
+
+    /// `due()`, `refresh` seconds after the last lookup.
+    pub fn due_every(&self, refresh: f64, now: f64, playing: bool, not_before: f64) -> bool {
         if self.busy || now < not_before {
             return false;
         }
         match self.last {
             None => true,
-            Some(last) => playing && now - last >= REFRESH_S,
+            Some(last) => playing && now - last >= refresh,
         }
     }
 
@@ -663,6 +696,21 @@ pub fn place_songs(plays: &[Play], key: &str) -> Vec<PlaceSong> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phones_own_place_1151() {
+        let p = parse_own("ok\nFujisawa\nKanagawa\nJapan\nJP\n35.33912\n139.49001").unwrap();
+        assert_eq!(place_text(Some(&p)), "Fujisawa, Kanagawa, Japan");
+        assert_eq!((p.country_code.as_str(), p.latitude, p.longitude), ("JP", Some(35.34), Some(139.49)));
+        let p = parse_own("ok\n\nHokkaido\nJapan\nJP\n43.5\nx").unwrap();
+        assert_eq!((place_text(Some(&p)).as_str(), p.longitude), ("Hokkaido, Japan", None));
+        for (answer, why) in [("off", OWN_OFF), ("none", OWN_NONE), ("denied", OWN_NONE), ("", OWN_NONE), ("unnamed", OWN_UNNAMED), ("ok\n\n\n\n\n1\n2", OWN_UNNAMED)] {
+            assert_eq!(parse_own(answer), Err(why.to_string()), "{answer:?}");
+        }
+        let c = PlaceCache { last: Some(100.0), ..Default::default() };
+        assert!(c.due_every(900.0, 1000.0, true, 0.0) && !c.due_every(900.0, 999.0, true, 0.0) && !c.due_every(900.0, 1000.0, false, 0.0));
+        assert!(!c.due(1000.0, true, 0.0));
+    }
 
     #[test]
     fn texts_and_coordinates() {

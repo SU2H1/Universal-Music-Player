@@ -59,6 +59,7 @@ fn a_phone_uses_its_own_profile_of_the_computer_258() {
         moods: Some([analysed.clone(), analysed]),
         profiles: list.profiles.clone(),
         profile: profiles::FIRST.into(),
+        instrumental: None,
         songs_generation: 1,
     }));
     let ssdp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();

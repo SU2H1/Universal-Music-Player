@@ -400,6 +400,35 @@ public class UmpActivity extends NativeActivity {
         });
     }
 
+    /** Android 1.15.1: whether the app may know the phone's approximate location ({@link Where}). */
+    public boolean placeAllowed() {
+        return Where.allowed(this);
+    }
+
+    /** Called by the app from its own thread (Android 1.15.1): Android's question for it ({@link Where#ask}). */
+    public void askPlace(final int how) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Where.ask(UmpActivity.this, how);
+                } catch (RuntimeException e) {
+                    log(true, "The question for the location could not be shown: " + e);
+                }
+            }
+        });
+    }
+
+    /** Called by the app from a thread that may wait (Android 1.15.1): where the phone is ({@link Where#now}). */
+    public String placeNow() {
+        try {
+            return Where.now(getApplicationContext());
+        } catch (RuntimeException e) {
+            log(true, "No location: " + e);
+            return "none";
+        }
+    }
+
     @Override
     protected void onPause() {
         Tilt.pause(); // (no motion sensor while the app is in the background)
