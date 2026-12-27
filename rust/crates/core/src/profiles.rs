@@ -593,6 +593,7 @@ pub fn copy_shared(from: &PlayerState, to: &mut PlayerState) {
     to.video_urls = from.video_urls.clone(); // 2.30: and its music video's address
     to.video_files = from.video_files.clone(); // 2.57: or its video file
     to.hidden_albums = from.hidden_albums.clone(); // 2.42: and whose albums are not whose
+    to.own_pictures = from.own_pictures.clone(); // 2.61: and an artist's picture, as the photo chosen for it is
 }
 
 /// The player state of the profile in use, with the computer's shared parts.

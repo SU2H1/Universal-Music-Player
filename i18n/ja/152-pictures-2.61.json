@@ -1,0 +1,14 @@
+{
+  "strings": {
+    "Picture": "画像",
+    "Pictures:": "画像：",
+    "Wikipedia Photo": "Wikipediaの写真",
+    "Wikipedia Photos": "Wikipediaの写真",
+    "Album Covers": "アルバムのジャケット",
+    "Your Photo": "自分で選んだ写真",
+    "Choose the pictures of this page: photos from Wikipedia, or album covers": "このページの画像を選びます。Wikipediaの写真、またはアルバムのジャケットです。",
+    "Without a photo, an album cover is shown.": "写真がない場合は、アルバムのジャケットを表示します。",
+    "No photo was found, so an album cover is shown.": "写真が見つからなかったため、アルバムのジャケットを表示しています。",
+    "Photos from the internet are turned off in Settings → Library, so album covers are shown.": "「設定」→「ライブラリ」でインターネットからの情報の表示がオフになっているため、アルバムのジャケットを表示しています。"
+  }
+}

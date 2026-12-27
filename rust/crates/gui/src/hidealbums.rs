@@ -127,7 +127,7 @@ impl Player {
     /// The titles that find the artist's photo and description.
     fn titles_of(&self, artist: &str) -> Vec<String> {
         let of = |kind: &str| self.lib.find_group(kind, artist).and_then(|i| self.lib.group_albums.get(kind)?.get(i));
-        KINDS.iter().find_map(|k| of(k)).map(|albums| self.artist_titles(artist, albums)).unwrap_or_default()
+        KINDS.iter().find_map(|k| of(k)).map(|albums| self.artist_titles(albums)).unwrap_or_default()
     }
 
     /// The artists of `names` whose page this song's album is not hidden from.

@@ -1,17 +1,27 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.60.0
+## What's new in 2.61.0
 
-### Your phone as the remote for Karaoke
+### Photos or album covers for artists
 
-Every phone and computer that is paired with this player can now work the Karaoke add-on here. It needs Karaoke 1.9.0 (**Settings → Add-ons → Browse add-ons…**), and Android 1.16.0 on the phone.
+The cards of the **Artists** and **Album Artists** pages now show the artist's photo from Wikipedia. Where no photo is found, they show album covers as before. You choose which:
 
-- **While a song is sung**: change the key, skip an instrumental part, turn the original singer on, off or down, pause, jump in the song, finish and see the score.
-- **The next songs**: look for a song in your library and sing it now, or reserve it. The list of reservations shows the songs in their order, on the phone and on this computer, and the next one begins by itself.
+- **For the whole page**: the **Pictures** button next to **Sort** switches between **Wikipedia Photos** and **Album Covers**.
+- **For one artist**: **Picture** in the artist's menu (right-click the card, or **…** on the artist's page) has **Wikipedia Photo**, **Album Covers** and, once you chose one with **Choose Photo…**, **Your Photo**.
 
-In the phone's app it is on the Library page while this computer's library is in use, and in the **⋯** menu beside this computer on the **Network** page. A phone without the app opens the address shown under **Settings → Network** in its browser and finds a tab for Karaoke there. **Let paired computers control this player** has to be on, on the same page.
+The photos are looked up in the background after each library update, one at a time, so in a large library it takes a while until all of them are there. **Settings → Library → Artist and album information from the internet** turns the lookup off.
 
-Other add-ons can have a remote of this kind too: see "A remote" in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md).
+### Composers like artists
+
+The **Composers** page has the same pictures, the same two choices and the same **Sort** as Artists. A composer's page now opens with the photo, **Play**, **Shuffle** and a short description from Wikipedia, then the albums with the composer's songs, and those songs as a list under them.
+
+To find a composer who is not an artist in your library, the app also sends the title of one or two of the composer's songs to MusicBrainz.
+
+### Fixed
+
+- **Windows:** the window no longer stops for some seconds while the first music video opens, and there is no white flash before YouTube's player.
+- The hint in an add-on's text field can be read in light themes.
+- In a narrow window, **Sort** no longer covers the text under the page's title while cards are selected.
 
 ## Download
 

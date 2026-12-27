@@ -29,6 +29,13 @@ use realhires::{n_, tr};
 use crate::look::Palette;
 use crate::player::{plural, rename_texts, unknown_name, ConfirmAction, NameAction, Page, Player};
 
+/// 2.61: the least width of a title row with the button that chooses the pictures written out
+/// (`webinfo.rs page_picture_button()`); a narrower one has its icon only and a search box
+/// narrower by `PICTURES_SEARCH`, so that the title's lines keep their room (at 1024 px they
+/// would take a line more, and push the cards down).
+const PICTURES_ROOM: f32 = 940.0;
+const PICTURES_SEARCH: f32 = 50.0;
+
 /// The pages whose cards can be chosen several at once, merged, renamed and dragged onto
 /// each other (their grouping kinds).
 pub const SELECT_KINDS: [&str; 5] = ["genres", "composers", "artists", "album_artists", "albums"];
@@ -421,6 +428,8 @@ impl Player {
         }
         let buttons_id = egui::Id::unique(("group-head-buttons", kind));
         let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(0.0);
+        let narrow = ui.available_width() < PICTURES_ROOM;
+        let pictures = n > 0 && crate::webinfo::has_pictures(kind);
         ui.horizontal(|ui| {
             let left_w = (ui.available_width() - buttons_w - 16.0).max(200.0);
             ui.vertical(|ui| {
@@ -443,7 +452,8 @@ impl Player {
             });
             let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // 2.6 (1ac): the page's search box at the right, its buttons before it
-                self.page_search_box(ui, pal);
+                let box_w = crate::pagesearch::BOX_W - if narrow && pictures { PICTURES_SEARCH } else { 0.0 };
+                self.page_search_box_of(ui, pal, box_w);
                 ui.add_space(8.0);
                 if selecting {
                     if pill_button(ui, pal, None, tr!("Done"), true, true).clicked() {
@@ -460,9 +470,14 @@ impl Player {
                 } else if multi && n > 0 && pill_button(ui, pal, Some(crate::icons::Icon::Check), tr!("Select"), false, true).clicked() {
                     self.group_select_mode = true;
                 }
-                // 2.35: Sort beside Select on Albums and Artists (`cardorder235.rs`)
-                if n > 0 {
+                // 2.35: Sort beside Select on Albums and Artists (`cardorder235.rs`); 2.61: on
+                // Composers too, and what the pictures of the artists and composers show (a narrow
+                // row has no room for them beside the buttons of the cards selected)
+                if n > 0 && !(selecting && narrow) {
                     self.card_sort_button(ui, pal, kind);
+                    if pictures {
+                        self.page_picture_button(ui, pal, kind, selecting || narrow);
+                    }
                 }
                 ui.min_rect().width()
             });
@@ -490,11 +505,13 @@ impl Player {
         let filtering = self.page_filtering();
         let mut open = filtering || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
         let width = ui.available_width();
+        // Android 1.18.0: what the pictures of the artists and composers show (`webinfo.rs`)
+        let pictures = n > 0 && crate::webinfo::has_pictures(kind);
         ui.horizontal(|ui| {
             ui.set_min_width(width);
             // (Android 1.6.0: the Skin Head layout has the cards' Sort beside the search icon)
-            let sort = self.state.layout.skinhead() && matches!(kind, "albums" | "artists");
-            let room = (width - if sort { 220.0 } else { 48.0 }).max(80.0);
+            let sort = self.state.layout.skinhead() && matches!(kind, "albums" | "artists" | "composers");
+            let room = (width - if sort { 220.0 } else if pictures { 90.0 } else { 48.0 }).max(80.0);
             ui.scope(|ui| {
                 ui.set_max_width(room);
                 ui.add(egui::Label::new(RichText::new(title).font(look::title(26.0)).color(pal.text)).truncate());
@@ -515,10 +532,20 @@ impl Player {
                 }
                 if sort {
                     self.card_sort_button(ui, pal, kind);
+                } else if pictures {
+                    self.page_picture_button(ui, pal, kind, true);
                 }
             });
         });
-        ui.add(egui::Label::new(RichText::new(sub).color(pal.secondary)).wrap());
+        if pictures && self.state.layout.skinhead() {
+            // (beside the count: the title's row has Sort there)
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(sub).color(pal.secondary));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.page_picture_button(ui, pal, kind, true));
+            });
+        } else {
+            ui.add(egui::Label::new(RichText::new(sub).color(pal.secondary)).wrap());
+        }
         if selecting && n > 0 {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {

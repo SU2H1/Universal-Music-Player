@@ -319,7 +319,7 @@ pub struct PlayerState {
     pub video_files: std::collections::BTreeMap<String, String>,
     /// 2.35 (the user's ask of 2026-12-14, "albums, artist order can be arranged like by amount
     /// of songs, year, alphabet"): the order the Albums and Artists pages' cards are sorted in,
-    /// page ("albums", "artists") -> an order of `CARD_ORDERS` with ":desc" for descending
+    /// page ("albums", "artists", "composers") -> an order of `CARD_ORDERS` with ":desc" for descending
     /// (`clean_card_order()`); "card_order" in player.json, written only once one was chosen
     pub card_order: std::collections::BTreeMap<String, String>,
     /// 2.42 (the user's ask of 2026-12-22, "allow user to hide/remove albums from artist
@@ -328,6 +328,16 @@ pub struct PlayerState {
     /// (`Album::key`, which a renamed file keeps).  "hidden_albums" in player.json, written only
     /// when there is one, kept for the computer (every profile)
     pub hidden_albums: HiddenAlbums,
+    /// 2.61 (the user's ask of 2026-12-27, "you should be able to pick whether jacket image or
+    /// wiki image"): page ("artists", which the album artists follow, or "composers") -> the
+    /// picture its cards and pages show (`PICTURE_COVER`; the photo from Wikipedia, which is
+    /// every page's choice before one is made, is kept as no choice).  "card_pictures" in
+    /// player.json, written only once covers were chosen
+    pub card_pictures: std::collections::BTreeMap<String, String>,
+    /// 2.61: an artist or composer (its name as `artist_name_key()` keeps it) -> the picture
+    /// chosen for it alone (`PICTURE_PHOTO`, `PICTURE_COVER`), whatever its page shows.
+    /// "own_pictures" in player.json, written only when there is one
+    pub own_pictures: std::collections::BTreeMap<String, String>,
     /// 2.48 (the user's asks of 2026-12-23, "options to display artists instead of rows of songs,
     /// albums" and "add songs only no lrc"): what the page of a phone shows (one of
     /// `PHONE_VIEWS`) and whether songs are copied without their lyrics files; "phone_view",
@@ -339,6 +349,13 @@ pub struct PlayerState {
 /// 2.48: the views of a phone's page; the first is the one before a choice.
 pub const PHONE_VIEWS: [&str; 4] = ["artists", "albums", "songs", "playlists"];
 
+/// 2.61: what an artist's or composer's picture shows: the photo from Wikipedia (an album cover
+/// while there is none), or always its album covers.
+pub const PICTURE_PHOTO: &str = "photo";
+pub const PICTURE_COVER: &str = "cover";
+/// 2.61: the pages whose pictures are chosen (`PlayerState::card_pictures`).
+pub const PICTURE_PAGES: [&str; 2] = ["artists", "composers"];
+
 /// 2.42: artist -> the keys of the albums hidden from its page (`PlayerState::hidden_albums`).
 pub type HiddenAlbums = std::collections::BTreeMap<String, Vec<String>>;
 
@@ -348,10 +365,11 @@ pub fn artist_name_key(name: &str) -> String {
 }
 
 /// 2.35: the orders of the card pages that can be sorted, (page, its orders), the first of
-/// each its default (the order the page had before 2.35).
-pub const CARD_ORDERS: [(&str, &[&str]); 2] = [
+/// each its default (the order the page had before 2.35); 2.61: Composers as Artists.
+pub const CARD_ORDERS: [(&str, &[&str]); 3] = [
     ("albums", &["title", "artist", "year", "songs", "added", "plays"]),
     ("artists", &["name", "songs", "albums", "plays"]),
+    ("composers", &["name", "songs", "albums", "plays"]),
 ];
 
 /// 2.35: a page's card order as kept in "card_order": an order of the page's `CARD_ORDERS`,
@@ -438,6 +456,8 @@ impl Default for PlayerState {
             audiobooks: Default::default(),
             video_urls: Default::default(),
             video_files: Default::default(),
+            card_pictures: Default::default(),
+            own_pictures: Default::default(),
             card_order: Default::default(),
             hidden_albums: Default::default(),
             phone_view: PHONE_VIEWS[0].into(),
@@ -811,6 +831,51 @@ impl PlayerState {
     /// Nothing is hidden from this artist's page any more; true when something was.
     pub fn show_albums_of(&mut self, artist: &str) -> bool {
         self.hidden_albums.remove(&artist_name_key(artist)).is_some()
+    }
+
+    // ------------------------------------------ pictures of artists and composers (2.61) ---
+    /// The picture the artist's or composer's page `page` (one of `PICTURE_PAGES`) shows.
+    pub fn page_picture(&self, page: &str) -> &'static str {
+        match self.card_pictures.get(page).map(String::as_str) {
+            Some(PICTURE_COVER) => PICTURE_COVER,
+            _ => PICTURE_PHOTO,
+        }
+    }
+
+    /// Choose what a page's pictures show; true when that changed anything.
+    pub fn set_page_picture(&mut self, page: &str, picture: &str) -> bool {
+        if !PICTURE_PAGES.contains(&page) || ![PICTURE_PHOTO, PICTURE_COVER].contains(&picture) || self.page_picture(page) == picture {
+            return false;
+        }
+        if picture == PICTURE_PHOTO {
+            self.card_pictures.remove(page);
+        } else {
+            self.card_pictures.insert(page.to_string(), picture.to_string());
+        }
+        true
+    }
+
+    /// The picture chosen for this artist or composer alone; None when it follows its page.
+    pub fn own_picture(&self, name: &str) -> Option<&'static str> {
+        if self.own_pictures.is_empty() {
+            return None;
+        }
+        match self.own_pictures.get(&artist_name_key(name)).map(String::as_str) {
+            Some(PICTURE_COVER) => Some(PICTURE_COVER),
+            Some(PICTURE_PHOTO) => Some(PICTURE_PHOTO),
+            _ => None,
+        }
+    }
+
+    /// Choose the picture of one artist or composer (None: as its page shows); true when that
+    /// changed anything.
+    pub fn set_own_picture(&mut self, name: &str, picture: Option<&str>) -> bool {
+        let key = artist_name_key(name);
+        match picture {
+            Some(p) if key.is_empty() || ![PICTURE_PHOTO, PICTURE_COVER].contains(&p) => false,
+            Some(p) => self.own_pictures.insert(key, p.to_string()).as_deref() != Some(p),
+            None => self.own_pictures.remove(&key).is_some(),
+        }
     }
 
     // ------------------------------------------------------------- pins ---
@@ -1414,6 +1479,13 @@ impl PlayerState {
             .put_if("card_order", !self.card_order.is_empty(), || {
                 Value::Object(self.card_order.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
             })
+            // 2.61: only once album covers were chosen for a page, or a picture for one artist
+            .put_if("card_pictures", !self.card_pictures.is_empty(), || {
+                Value::Object(self.card_pictures.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
+            })
+            .put_if("own_pictures", !self.own_pictures.is_empty(), || {
+                Value::Object(self.own_pictures.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
+            })
             // 2.42: only once an album was hidden
             .put_if("hidden_albums", !self.hidden_albums.is_empty(), || {
                 let list = |v: &Vec<String>| Value::Array(v.iter().cloned().map(Value::Str).collect());
@@ -1699,6 +1771,16 @@ impl PlayerState {
                 if let Some(order) = v.as_str().and_then(|o| clean_card_order(page, o)) {
                     st.card_order.insert(page.clone(), order);
                 }
+            }
+        }
+        if let Some(Value::Object(pages)) = data.get("card_pictures") {
+            for (page, v) in pages {
+                st.set_page_picture(page, v.as_str().unwrap_or(""));
+            }
+        }
+        if let Some(Value::Object(names)) = data.get("own_pictures") {
+            for (name, v) in names {
+                st.set_own_picture(name, Some(v.as_str().unwrap_or("")));
             }
         }
         if let Some(Value::Object(hidden)) = data.get("hidden_albums") {
@@ -2139,6 +2221,31 @@ mod tests {
         assert_eq!(st.hidden_albums.get("mira").unwrap(), &["z".to_string()]);
     }
 
+    /// 2.61: photos first on every page until covers are chosen; an artist's own choice comes
+    /// before its page's, in any case of its name; both are kept, and nothing before a choice.
+    #[test]
+    fn pictures_of_artists_and_composers_261() {
+        let again = |st: &PlayerState| PlayerState::from_json(&crate::json::parse(&crate::json::dumps(&st.to_json(), crate::json::Style::PRETTY)).unwrap());
+        let keys = |st: &PlayerState| st.to_json().as_object().unwrap().iter().filter(|(k, _)| k.ends_with("_pictures")).count();
+        let mut st = PlayerState::default();
+        assert_eq!((st.page_picture("artists"), st.page_picture("composers"), keys(&st)), (PICTURE_PHOTO, PICTURE_PHOTO, 0));
+        assert!(!st.set_page_picture("artists", PICTURE_PHOTO) && !st.set_page_picture("genres", PICTURE_COVER) && !st.set_page_picture("artists", "x"));
+        assert!(st.set_page_picture("artists", PICTURE_COVER) && !st.set_page_picture("artists", PICTURE_COVER));
+        assert!(st.set_own_picture("Nova", Some(PICTURE_PHOTO)) && !st.set_own_picture("NOVA ", Some(PICTURE_PHOTO)));
+        assert!(st.set_own_picture("Mira", Some(PICTURE_COVER)) && !st.set_own_picture("", Some(PICTURE_COVER)) && !st.set_own_picture("Mira", Some("x")));
+        let mut st = again(&st);
+        assert_eq!((st.page_picture("artists"), st.page_picture("composers")), (PICTURE_COVER, PICTURE_PHOTO));
+        assert_eq!((st.own_picture("nova"), st.own_picture("Mira"), st.own_picture("Zed")), (Some(PICTURE_PHOTO), Some(PICTURE_COVER), None));
+        // back to the photos, and to what the page shows: nothing is left in the file
+        assert!(st.set_page_picture("artists", PICTURE_PHOTO));
+        assert!(st.set_own_picture("Nova", None) && st.set_own_picture("Mira", None) && !st.set_own_picture("Mira", None));
+        assert_eq!((keys(&st), st.own_picture("Nova")), (0, None));
+        let bad = crate::json::parse(r#"{"card_pictures": {"artists": "x", "songs": "cover"}, "own_pictures": {"nova": 1, "": "cover", "mira": "cover"}}"#).unwrap();
+        let st = PlayerState::from_json(&bad);
+        assert!(st.card_pictures.is_empty());
+        assert_eq!(st.own_pictures.keys().collect::<Vec<_>>(), ["mira"]);
+    }
+
     /// 2.48: a phone's page keeps its view and "songs only"; nothing is written before a change,
     /// and a view that is none is not taken.
     #[test]
@@ -2161,6 +2268,7 @@ mod tests {
         assert_eq!(clean_card_order("albums", "year:desc"), Some("year:desc".into()));
         assert_eq!(clean_card_order("albums", " songs "), Some("songs".into()));
         assert_eq!(clean_card_order("artists", "albums"), Some("albums".into()));
+        assert_eq!(clean_card_order("composers", "plays:desc"), Some("plays:desc".into())); // 2.61
         for (page, bad) in [("albums", "name"), ("artists", "year"), ("genres", "songs"), ("albums", "desc"), ("albums", "")] {
             assert_eq!(clean_card_order(page, bad), None, "{page} {bad}");
         }

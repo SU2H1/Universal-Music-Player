@@ -4317,3 +4317,17 @@ is an add-on that says it is made for a phone too.
   for playing, its lyrics are asked of that computer.
 - **Older apps**: one before 1.17 would install Karaoke and have no way to open it. The list of add-ons therefore names the app's
   version in the key of the phone's file, which older apps do not know, so they say that the add-on is not made for them.
+
+## 2.61 and Android 1.18: pictures of artists and composers, and the composers' pages (built on 2026-12-27)
+
+The user's asks of 2026-12-27: "For images for artist's in artist tab's page, you should be able to pick whether jacket image or wiki image", "default should be wiki image, no wiki image fall back is jacket image" and "Composer page should also be like artist page".
+
+### Settled while building
+
+- The ask can mean one choice for the page or one per artist, so there are both. The page's choice is the button **Pictures** beside Sort on Artists, Album Artists and Composers (Artists and Album Artists share theirs, since they are mostly the same people; Composers has its own); an artist's own choice is **Picture** in its menu, and it holds wherever the artist is shown (cards, the page, the search, a phone's lists), by name in any case.
+- The photo is the default everywhere, also in the Skin Head layout, whose round artists had covers before. Where there is no photo, or while one is looked up on the internet, a card shows what it showed before: the mosaic, or one cover in a round picture. Only the moment in which the library's own store is asked shows a placeholder, so that a page whose photos are known does not flash covers first.
+- "Your Photo" (Choose Photo…, 2.32) stays first unless another picture is chosen for that artist; choosing one keeps the file, so it can be chosen again. Use the Automatic Photo deletes the file and forgets the artist's own choice. A choice that equals the page's is kept as none, so the artist follows the page later.
+- `player.json` has `card_pictures` (page → "cover"; per profile) and `own_pictures` (name → "photo" or "cover"; shared by the profiles, as the chosen photos are), written only once something was chosen.
+- A composer with the name of an artist (album artist) of the library is that artist: the same photo, description and choice, and nothing is asked twice. Another is looked for by a song: MusicBrainz's works with that title whose composer, writer, lyricist or arranger has the name, else the only artist of that name. Two songs at most are tried, those without brackets or " - " first, because a work has the plain title.
+- A composer's page has the artist page's head and album cards and, unlike an artist's, the list of songs under them: an album often holds songs of several composers, and the page was that list before. The page scrolls as a whole under its head. The songs without a composer keep their folder and plain list.
+- Composers has Sort as Artists has; the folder stays last in every order.
