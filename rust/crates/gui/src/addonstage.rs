@@ -840,7 +840,9 @@ pub(crate) fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, ha
             let text = hands.fields.entry(key.clone()).or_insert_with(|| value.clone());
             let font = look::title(*size);
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
-            let weak = RichText::new(hint.as_str()).font(font.clone()).color(colour(fill).gamma_multiply(0.55));
+            // (a field takes its hint's colour from the theme, and that is dark in a light window)
+            inner.visuals_mut().weak_text_color = Some(colour(fill).gamma_multiply(0.55));
+            let weak = RichText::new(hint.as_str()).font(font.clone());
             let edit = egui::TextEdit::singleline(text).id(id(key)).frame(Frame::NONE).font(font).text_color(colour(fill)).hint_text(weak).desired_width(*w);
             let resp = inner.add(edit);
             crate::phone::keep_in_view(&resp);

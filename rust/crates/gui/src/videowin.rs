@@ -106,6 +106,9 @@ pub struct VideoWindow {
     pub(crate) output: Option<String>,
     #[cfg(any(windows, target_os = "macos"))]
     pub(crate) view: Option<crate::webview::View>,
+    /// WebView2's own programs start, before `view` is opened
+    #[cfg(windows)]
+    pub(crate) start: Option<crate::webview::Start>,
 }
 
 /// What comes back from the page and from the thread that asks for the default output.
@@ -152,9 +155,11 @@ fn own_page(id: &str, start: u32) -> String {
 }
 
 /// The page's place: black until the view lies over it, and why it does not.
-fn paint_place(ui: &Ui, rect: Rect, covered: bool) {
+fn paint_place(ui: &Ui, rect: Rect, w: &VideoWindow) {
     ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-    if covered {
+    if w.starts() {
+        egui::Spinner::new().color(Color32::from_gray(160)).paint_at(ui, Rect::from_center_size(rect.center(), egui::Vec2::splat(32.0)));
+    } else if w.covered {
         // (seen only beside what covers it)
         let font = egui::TextStyle::Body.resolve(ui.style());
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr!("The video is shown again once nothing lies over it."), font, Color32::from_gray(160));
@@ -231,6 +236,8 @@ impl Player {
                 output: None,
                 #[cfg(any(windows, target_os = "macos"))]
                 view: None,
+                #[cfg(windows)]
+                start: None,
             }
         });
         (w.path, w.song, w.url, w.place, w.refused, w.staged) = (path.to_string(), song, url.to_string(), place, false, false);
@@ -325,7 +332,7 @@ impl Player {
                 }
                 ui.add_space(4.0);
                 let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-                paint_place(ui, rect, w.covered);
+                paint_place(ui, rect, w);
                 w.page = Some(rect);
                 w.layer = ui.layer_id();
             });
@@ -564,6 +571,16 @@ impl Player {
                 }
                 (None, Some(place)) => {
                     let data = realhires::store::data_dir().join("webview");
+                    // (opening the view waits for WebView2's own programs, and holds the window for
+                    // as long, so they start beside it; the place says meanwhile that it loads)
+                    #[cfg(windows)]
+                    {
+                        let ctx = ctx.clone();
+                        let start = w.start.get_or_insert_with(|| crate::webview::Start::new(&data, Box::new(move || ctx.request_repaint())));
+                        if !start.done() {
+                            return;
+                        }
+                    }
                     let open_link: fn(&str) = |url| {
                         let _ = crate::web::open_url(url);
                     };
@@ -573,7 +590,13 @@ impl Player {
                         repaint.request_repaint();
                     });
                     match crate::webview::View::open(window, &w.shown(), place, &data, open_link, tell) {
-                        Ok(v) => w.view = Some(v),
+                        Ok(v) => {
+                            (w.view, w.waits) = (Some(v), Instant::now());
+                            #[cfg(windows)]
+                            {
+                                w.start = None;
+                            }
+                        }
                         Err(e) => {
                             if self.addons.stage.is_some() {
                                 realhires::applog::warning("browser", &format!("the video could not be shown on the add-on's screen: {e}"));
@@ -607,6 +630,14 @@ impl VideoWindow {
             }
             _ => Show::Address(self.url.clone()),
         }
+    }
+
+    /// Whether the view is still to come, because WebView2's own programs start first.
+    fn starts(&self) -> bool {
+        #[cfg(windows)]
+        return self.start.is_some();
+        #[cfg(not(windows))]
+        false
     }
 
     /// 2.57: opens the page (again), where the song is now (`from`).
@@ -660,7 +691,7 @@ impl VideoWindow {
         if let Some(heard) = self.voice.as_ref().and_then(|v| v.position()) {
             at = heard;
         }
-        let Some(file) = &mut self.file else { return paint_place(ui, rect, self.covered) };
+        let Some(file) = &mut self.file else { return paint_place(ui, rect, self) };
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
         let k = ui.ctx().pixels_per_point();
         let size = [(rect.width() * k).round() as u32, (rect.height() * k).round() as u32];

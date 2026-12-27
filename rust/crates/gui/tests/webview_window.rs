@@ -3,8 +3,9 @@
 //! YouTube's player is: it says where it is and that a video was refused.  Then a small server on
 //! this computer serves a page, which reports its size back: once when it has loaded and again
 //! after the view was moved.  2.57: last, the page's video follows a song (`src/videofollow.js`; the
-//! page has a player with the calls of YouTube's).  A harness of its own, because a window needs the main thread on
-//! macOS.
+//! page has a player with the calls of YouTube's).  On Windows WebView2's own programs are started
+//! before the view, as the player does (`webview::Start`).  A harness of its own, because a window
+//! needs the main thread on macOS.
 
 #[cfg(any(windows, target_os = "macos"))]
 #[path = "../src/webview.rs"]
@@ -87,7 +88,16 @@ fn main() {
             let said = self.said.clone();
             let tell = Box::new(move |s| said.send(format!("{s:?}")).unwrap());
             let own = webview::Show::Page(OWN.into());
+            #[cfg(windows)]
+            let start = webview::Start::new(&data, Box::new(|| println!("webview_window: WebView2's programs run")));
+            #[cfg(windows)]
+            while !start.done() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let began = Instant::now();
+            println!("webview_window: {} ms until the view is opened", self.started.elapsed().as_millis());
             let view = webview::View::open(&window, &own, [100, 60, 640, 360], &data, |_| {}, tell).expect("a web view");
+            println!("webview_window: opening it took {} ms", began.elapsed().as_millis());
             self.view = Some(view);
             self.window = Some(window);
         }

@@ -7,7 +7,7 @@
 //! 2.47: a stage that is the whole screen: no bar, the add-on's own search field, list that
 //! scrolls, slider and buttons. 2.50: the add-on chooses the output device.
 
-use egui::{pos2, Event, Key};
+use egui::{pos2, Color32, Event, Key};
 use realhires::addons::{self as a, Status};
 use realhires::addonstage::Shape;
 use realhires::i18n;
@@ -21,6 +21,25 @@ use crate::player::{Page, Player};
 fn says(p: &Player, what: &str) -> bool {
     let Some(stage) = p.addons.stage.as_ref().and_then(|s| s.shown.as_ref()) else { return false };
     stage.shapes.iter().any(|s| matches!(s, Shape::Text { text, .. } if text.contains(what)))
+}
+
+/// The colour that `what` is drawn in.
+fn colour_of(ctx: &egui::Context, p: &mut Player, what: &str) -> Color32 {
+    fn walk(shape: &egui::Shape, what: &str) -> Option<Color32> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == what => {
+                let own = t.galley.job.sections[0].format.color;
+                Some(if own == Color32::PLACEHOLDER { t.fallback_color } else { own })
+            }
+            egui::Shape::Vec(v) => v.iter().find_map(|s| walk(s, what)),
+            _ => None,
+        }
+    }
+    let screen = egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1024.0, 768.0));
+    let out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| p.ui(ui));
+    let found = out.shapes.iter().find_map(|s| walk(&s.shape, what));
+    out.drop_without_applying_deltas();
+    found.unwrap_or_else(|| panic!("{what:?} is not drawn"))
 }
 
 /// The list of songs is on the stage.
@@ -145,6 +164,10 @@ fn an_add_on_stage_covers_the_window_and_holds_the_music_244() {
         assert!(!has(&t, text), "{text:?} is gone: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
     }
     assert!(has(&t, "Take Dawn"));
+    // (the field's hint is as light as its words, also where the player's window is light)
+    p.set_theme("Light");
+    settle(&ctx, &mut p);
+    assert_eq!(colour_of(&ctx, &mut p, "Type here"), Color32::WHITE.gamma_multiply(0.55));
     let placed = |p: &Player, key: &str| p.addons.stage.as_ref().unwrap().placed()[key];
     run(&ctx, &mut p, vec![Event::Text("noo".into())]);
     run_until(&ctx, &mut p, "Noon found", |p| says(p, "changed words") && says(p, "1 found"));
