@@ -137,11 +137,11 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
     assert_eq!(phone.reach(&got.key, 0).unwrap(), port, "one door for a computer");
     let door = Link { name: got.name, location: format!("http://127.0.0.1:{port}/description.xml"), udn: got.id, token: got.token.clone(), phone: false, key: got.key.clone(), ..Default::default() };
     assert_eq!(Link::from_json(&door.to_json()).unwrap(), door);
-    assert_eq!(phone.way(&got.key), None);
+    assert!(!phone.is_connected(&got.key));
     pc.let_in();
     assert_eq!(remote::describe(&door.location).unwrap().udn, pc.remote.udn());
-    let way = phone.way(&got.key).expect("connected");
-    assert!(way.direct, "{way:?}");
+    assert!(phone.is_connected(&got.key));
+    wait_for("the direct way", || phone.way(&got.key).is_some_and(|w| w.direct));
 
     // ---- the library, its changes, the songs and the covers
     let base = door.base();
@@ -169,12 +169,12 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
     assert!(remote::pair(&base, "123456", "x", "y").is_err());
 
     // ---- not used for a while: closed, and made again by the next request
-    wait_for("closed when nothing uses it", || phone.way(&got.key).is_none());
+    wait_for("closed when nothing uses it", || !phone.is_connected(&got.key));
     assert_eq!(get(&song, None), (200, SONG.to_vec()), "what was loaded needs no connection");
-    assert!(phone.way(&got.key).is_none());
+    assert!(!phone.is_connected(&got.key));
     let another = |n: usize| format!("{base}/media/{}.flac", netshare::song_hash(&pc.tracks[n].path));
     assert_eq!(get(&another(0), None).0, 200);
-    assert!(phone.way(&got.key).is_some());
+    assert!(phone.is_connected(&got.key));
 
     // ---- the app on the computer is closed and opened again
     pc.node.stop_serving();
@@ -194,7 +194,7 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
     pc.let_in();
     assert_eq!(remote::library(&base, &door.token, None, "").unwrap_err(), remote::NOT_PAIRED);
     phone.leave(&got.key);
-    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err() || phone.way(&got.key).is_none());
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err() || !phone.is_connected(&got.key));
 
     drop(phone);
     pc.node.stop_serving();
@@ -213,7 +213,7 @@ fn the_connection_ends_with_the_library_2551() {
     let base = format!("http://127.0.0.1:{}", phone.reach(&got.key, 0).unwrap());
     let library = || remote::library(&base, &got.token, None, "").unwrap().expect("a snapshot").songs.len();
     assert_eq!(library(), 3);
-    assert!(phone.way(&got.key).is_some());
+    assert!(phone.is_connected(&got.key));
 
     // ---- what is sent at that moment still arrives, and then it ends
     let start = Instant::now();
@@ -221,8 +221,8 @@ fn the_connection_ends_with_the_library_2551() {
     let change = Change::Like { code: netshare::song_hash(&pc.tracks[0].path), on: true };
     remote::send_changes(&base, &got.token, &[change.clone()], "").unwrap();
     assert_eq!(pc.hub.take_changes(), [(String::new(), vec![change])]);
-    assert!(phone.way(&got.key).is_some(), "not before that");
-    wait_for("the end of the connection", || phone.way(&got.key).is_none());
+    assert!(phone.is_connected(&got.key), "not before that");
+    wait_for("the end of the connection", || !phone.is_connected(&got.key));
     assert!(start.elapsed() < Duration::from_secs(15), "{:?}", start.elapsed());
 
     // ---- used again, by the same door; chosen again at once, it stays
@@ -230,7 +230,7 @@ fn the_connection_ends_with_the_library_2551() {
     phone.done_with(&got.key);
     phone.take_up(&got.key);
     std::thread::sleep(Duration::from_secs(4));
-    assert!(phone.way(&got.key).is_some());
+    assert!(phone.is_connected(&got.key));
 
     // ---- something else goes on asking that computer (Play On): it stays
     phone.done_with(&got.key);
@@ -239,7 +239,7 @@ fn the_connection_ends_with_the_library_2551() {
         assert_eq!(library(), 3);
     }
     std::thread::sleep(Duration::from_secs(3));
-    assert!(phone.way(&got.key).is_some());
+    assert!(phone.is_connected(&got.key));
 
     drop(phone);
     pc.node.stop_serving();
