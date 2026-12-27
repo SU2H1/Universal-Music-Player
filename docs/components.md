@@ -249,15 +249,19 @@ The phone app takes add-ons too: a `.so` file built for Android on 64-bit ARM (R
 or the NDK's clang for C/C++), linked only against the libraries every phone has (libc, libm, libdl, liblog; link
 the C++ runtime statically). An add-on built for Linux is refused by the check, since it needs Linux's own C library.
 On a phone an add-on follows what is played, controls playback, has its settings in Settings → Add-ons and can
-process the sound, as on a computer; the commands it adds to the songs' menus are offered by the desktop version
-only, because the phone's menus leave out the desktop tools (the user's rule of 2026-12-14), and so are its windows,
-stages, pages and panels. The remote of an add-on that runs on a paired computer opens on the phone too (Android app
-1.16, see "A remote"): the add-on itself stays on the computer. **Install from file…**
+process the sound, as on a computer. An add-on that is **made for a phone too** says so with `"phone": true` in its
+description (Android app 1.17): then its stage has its entry on the Library page and **Open its screen** (see "A stage on a
+phone"). Everything else is offered by the desktop version only: stages not made for a phone, windows, pages, panels, and
+the lines an add-on has in menus, because a phone's menus hold no add-ons (the user's rule of 2026-12-14). The remote of an
+add-on that runs on a paired computer opens on the
+phone too (Android app 1.16, see "A remote"): the add-on itself stays on the computer. **Install from file…**
 opens the app's own file browser on the phone's storage, Browse add-ons… installs the list's `android-arm64` file,
 and there is no Open add-ons folder button, because the add-ons folder is the app's own storage, which other apps
 cannot open. The check runs in `libaddonprobe.so`, a small program of its own in the APK (Android starts no second
-copy of an app), and the copy is made read-only before it is written, because Android 14 loads code an app loads
-itself only from files the app can no longer change.
+copy of an app). Android loads a library only from the app's own storage, so a file from Download or another folder is
+checked as a copy there (Android app 1.17; before, **Install from file…** refused every one of them). The copy in the
+add-ons folder is made read-only before it is written, because Android 14 loads code an app loads itself only from files
+the app can no longer change.
 
 ### Installing, switching off and removing
 
@@ -374,7 +378,8 @@ window of its own, which Settings → Add-ons opens with **Open…** (see below)
 `true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). `icon` (2.52) names what that entry wears, one of the icons listed under "Icons" (`clock`, `flame`, `note`, `sparkle` and `video` before 2.56; without one a microphone, or a note for an add-on that has a page and no screen). `page` and `side` (2.56, default
 `false`) set to `true` say that it has a page of its own, which its entry in the sidebar then opens instead of a stage,
 or a panel beside the pages (see "A page and a panel"). `remote` (2.60, default `false`) set to `true` says that paired
-phones and computers can work it from afar (see "A remote"). `follows` (2.56) lists what it is told changes of: `library`,
+phones and computers can work it from afar (see "A remote"). `phone` (Android app 1.17, default `false`) set to `true` says
+that its stage suits a phone too (see "A stage on a phone"). `follows` (2.56) lists what it is told changes of: `library`,
 `queue`, `likes`, `playlists`, `history`, `player`, `theme`, `page` and `seek` (see `changed` below). A description that breaks these rules is refused
 at install with the reason.
 
@@ -419,14 +424,15 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 
 | `call` | Answer |
 | --- | --- |
-| `version` | `{"api": 1, "player": "2.7.0", "language": "en" or "ja", "system": "windows", "macos" or "linux", "can": […]}` (`can`, 2.56: every request this player knows) |
+| `version` | `{"api": 1, "player": "2.7.0", "language": "en" or "ja", "system": "windows", "macos", "linux" or "android", "can": […]}` (`can`, 2.56: every request this player knows) |
 | `now_playing` | `{"state", "song", "position"}`, as the `playback` message |
 | `settings` | the add-on's settings |
 | `play_pause`, `play`, `pause`, `next`, `previous` | `{"ok": true}`; the player carries it out at its next frame |
 | `transition` (2.42, with `path`, `at`, `from`, `fade` and `leaving`) | `{"ok": true}`; a `transition` message says whether it was set (below) |
 | `cancel_transition` (2.42) | `{"ok": true}`; the transition set is dropped |
 | `play_song` (2.44, with `path`) | `{"ok": true}`; the song is played from its beginning |
-| `song_data` (2.44, with `path`) | `{"lyrics", "ffmpeg"}`: the song's synced lyrics as LRC text (from its `.lrc` file, else from inside it; empty without any) and the path of the player's FFmpeg, for an add-on that reads the sound itself |
+| `song_data` (2.44, with `path`) | `{"lyrics", "ffmpeg"}`: the song's synced lyrics as LRC text (from its `.lrc` file, else from inside it; empty without any) and the path of the player's FFmpeg, for an add-on that reads the sound itself. A song of another computer's library (since Android app 1.17 and the desktop version after 2.60) has an `http` address as its `path`, which FFmpeg reads like a file; its lyrics are asked of that computer, so ask from a thread of your own, and `lyrics_error` then says why it could not be asked |
+| `microphone` (Android app 1.17, with `ask`) | `{"allowed": true or false}`: whether the phone lets the player hear its microphone, which an add-on's own library can then open. `ask`: `"once"` asks the user for it unless they were asked before, `true` asks again (for a button; where Android no longer asks, its settings of the app open), and without `ask` nobody is asked. The answer does not wait for the user's: ask again a moment later. A computer always answers `true` |
 | `sound_position` (2.44) | `{"path", "position"}`: the song and the second of the first sample given to `process` in the call going on |
 | `sound_active` (2.44, with `active`) | `{"ok": true}`; `false` leaves the add-on out of the sound until it says `true` (see "Processing the sound") |
 | `seek` (2.47, with `position`) | `{"ok": true}`; the song that plays or is paused goes to that second |
@@ -548,7 +554,7 @@ of newer players. A value the user drags is sent once they let go. A window is 6
 
 A stage is a picture over the whole player that the add-on composes while a song plays, with a bar below that the player
 draws: play and pause, the position, the song, full screen, ✕ and the add-on's own controls. The Karaoke add-on's screen
-is one. It is for the desktop; a phone does not offer it.
+is one. A phone offers the stage of an add-on made for one too (see "A stage on a phone").
 
 `"stage": true` in the answer to a `command` or an `input` opens it, `"stage": false` closes it, and so do Esc and ✕. The
 user can also open it from the sidebar or the Library page (2.46), with or without a song playing: without one the
@@ -670,6 +676,25 @@ Three fields of the `stage` are for a picture that stays for a long time:
 | `every` | the seconds until the next picture is asked for (0 to 60; without it, at once). A touch, another song, a pause or another size of the window asks sooner. A video in the `background` goes on by itself in between |
 | `awake` | `true`: the display does not switch itself off, and the screen saver stays away, while a song plays |
 | `pointer` | `false`: the pointer is not shown over the picture |
+
+#### A stage on a phone (Android app 1.17)
+
+With `"phone": true` in the description a phone offers the stage too, from the Library page and Settings → Add-ons. It is
+the same stage with the same messages; what differs is the phone:
+
+* `width` and `height` are the place between the phone's status bar and its own buttons, about 360 to 450 points wide and
+  700 to 900 high, or the other way round when the phone lies on its side. The picture is drawn on beyond its edges, so a
+  background that begins at -200 and is 400 points larger fills the whole display. While the keyboard is up, the `height`
+  is what it leaves free.
+* A finger is larger than a pointer: make what is tapped 44 points high or more. There is no Esc and no keyboard; `tip`s are
+  read by screen readers only.
+* The phone's back gesture closes the stage. With `"back": "a key"` in the `stage` the add-on is told instead, with the
+  `input` of that key: say so while something of its own is open, such as a sheet or a page after the first.
+* `"awake": true` keeps the display on also while no song plays (a phone's goes off after some seconds). Say it only while
+  the user looks and does not touch, such as while a song is sung.
+* The player asks for no picture while it is not on the display (another app is open, or the display is off): stop
+  listening to the microphone then.
+* `full_screen`, `idle_after` and the shape `video` do nothing on a phone, and `controls` have little room: draw your own.
 
 ### A remote (2.60)
 
@@ -848,6 +873,12 @@ names of the player's packages; `android-arm64` is the phone app's, APK 1.1), ea
 `author`, `description` and `homepage` are shown in the browser; a higher `version` than the installed one (numbers
 compared as numbers) offers an update. An entry that breaks these rules is left out and counted, so one bad entry
 never hides the others.
+
+The phone's app has versions of its own, so `player`, which is the desktop's version there too, cannot say which one an
+add-on needs. Its file can name the oldest version of the app it works in after the platform (Android app 1.17):
+`"android-arm64 1.17.0"`. An app between 1.17 and that version shows "Needs version …"; one before 1.17 does not know
+such a name and says that the add-on is not made for it, so nobody installs an add-on whose screen their app cannot
+open.
 
 Installing from the list asks the same question as Install from file…, then downloads the file for this computer,
 refuses it unless its size and SHA-256 are the ones listed, checks it in a process of its own as any add-on, and

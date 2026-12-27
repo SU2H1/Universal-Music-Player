@@ -1,13 +1,17 @@
 ## What's new in <version>
 
-**Your phone is the remote for Karaoke on your PC.** While somebody sings at the PC, the phone in your hand does the rest:
+**Sing karaoke on your phone, without a computer.** Karaoke 1.10.0 runs in this app by itself: you sing into the phone, and it gives you the score.
 
-- Change the key, skip an instrumental part, turn the original singer on, off or down, pause, jump in the song, finish and see the score.
-- Look for a song in the PC's library and sing it now, sing it next, or reserve it. The list of reservations shows the songs in their order; move one up or take it out.
+- Install it under **Settings → Add-ons → Browse add-ons…**. **Karaoke** is then on the Library page (**☰**).
+- When the first song is about to be sung, Android asks whether the app may record audio. The microphone's sound never leaves the phone, and Karaoke listens only while it is on the display.
+- You need no headphones: Karaoke takes the song from the phone's own loudspeaker out of what the microphone hears, so only your voice counts.
+- The key, the original singer, **Skip instrumental**, reservations and **Your scores** are there as on the computer. While your PC's library is in use, you can sing its songs too.
 
-**Karaoke** is on the Library page while the PC's library is in use, and in the **⋯** menu beside the PC under **☰ → Network**. Several phones can be used at the same time.
+The app itself uses the microphone for nothing else, and never without such an add-on.
 
-The PC needs version 2.60.0 of the desktop app and Karaoke 1.9.0. You sing into the PC's microphone; Karaoke on the phone itself is not part of this version.
+**Also new:** an add-on that is made for a phone has its own screen on the Library page. Menus stay free of add-ons, as before.
+
+**Fixed:** **Install from file…** under **Settings → Add-ons** could not install an add-on from the phone's folders, such as Download.
 
 ## Download and install
 

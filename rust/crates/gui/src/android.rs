@@ -327,6 +327,26 @@ impl crate::places::OwnPlace for Whereabouts {
     }
 }
 
+/// Android 1.17: whether the app may hear the microphone, for the add-ons
+/// (`realhires::addons::Microphone`); `ask` first has Android ask the user for it (`Ask.java`).
+pub fn microphone(ask: Option<bool>) -> bool {
+    use crate::places::Ask;
+    let allowed = with_activity(|env, activity| env.call_method(activity, jni::jni_str!("microphoneAllowed"), jni::jni_sig!("()Z"), &[])?.z()).unwrap_or(false);
+    if let Some(surely) = ask.filter(|_| !allowed) {
+        let how = jni::objects::JValue::Int(if surely { Ask::Surely } else { Ask::Once } as i32);
+        if let Err(e) = with_activity(|env, activity| env.call_method(activity, jni::jni_str!("askMicrophone"), jni::jni_sig!("(I)V"), &[how]).map(|_| ())) {
+            realhires::applog::warning("android", &format!("Could not ask for the microphone: {e}"));
+        }
+    }
+    allowed
+}
+
+/// Android 1.17: keeps the display on while the app's window is shown, or no longer (`awake.rs`).
+pub fn keep_awake(on: bool) -> bool {
+    let on = jni::objects::JValue::Bool(on);
+    with_activity(|env, activity| env.call_method(activity, jni::jni_str!("keepAwake"), jni::jni_sig!("(Z)V"), &[on]).map(|_| ())).is_ok()
+}
+
 /// Runs `f` with the JNI environment and the activity (`UmpActivity`, `activity_ptr()`).
 pub fn with_activity<T>(
     f: impl FnOnce(&mut jni::Env, &jni::objects::JObject) -> Result<T, jni::errors::Error>,

@@ -3,7 +3,9 @@
 //! `realhires::addonwindow` (`addonpanel::board_ui()`); the commands add-ons put into the menus of
 //! albums, artists, playlists and so on and into the playback bar's More; and the keys: a
 //! command's own (with Ctrl+Alt, on a Mac Cmd+Option) and those that an open stage, page, panel or
-//! window asks for.  Like windows and stages all of it is the desktop's: a phone offers none.
+//! window asks for.  All of it is the desktop's.  A phone offers the screens of the add-ons made for
+//! one (Android 1.17, `Manifest::phone`) and nothing else of these, no line in a menu either (the
+//! user's rule of 2026-12-14).
 
 use egui::{Event, Frame, Key, Margin, Modifiers, RichText, Ui};
 use realhires::addonreach::key_json;
@@ -25,11 +27,14 @@ const SIDE_MOST: f32 = 640.0;
 /// The page beside the panel keeps this much.
 const PAGE_KEEPS: f32 = 320.0;
 
-const PHONE: bool = cfg!(target_os = "android");
-
 impl Player {
+    /// Whether the add-on's screen is offered here.
+    pub(crate) fn addon_fits(&self, m: &a::Manifest) -> bool {
+        !self.addons.phone || m.phone
+    }
+
     fn addon_has(&self, addon: &str, what: impl Fn(&a::Manifest) -> bool) -> bool {
-        !PHONE && self.addons.list.entry(addon).is_some_and(|e| what(&e.manifest))
+        !self.addons.phone && self.addons.list.entry(addon).is_some_and(|e| what(&e.manifest))
     }
 
     pub(crate) fn addon_has_page(&self, addon: &str) -> bool {
@@ -40,7 +45,8 @@ impl Player {
     /// page or a screen of their own.
     pub(crate) fn entry_addons(&self) -> Vec<String> {
         let runs = |id: &str| matches!(self.addons.list.status(id), Status::Running | Status::Starting);
-        let shown = |e: &&a::Entry| !PHONE && (e.manifest.page || e.manifest.stage) && runs(e.id());
+        let opens = |m: &a::Manifest| (m.page && !self.addons.phone) || (m.stage && self.addon_fits(m));
+        let shown = |e: &&a::Entry| opens(&e.manifest) && runs(e.id());
         self.addons.list.entries.iter().filter(shown).map(|e| e.id().to_string()).collect()
     }
 
@@ -149,7 +155,7 @@ impl Player {
     /// The panel at the right of the pages, when an add-on has opened it.
     pub(crate) fn addon_side_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         let Some(mut panel) = self.addons.side.take() else { return };
-        if PHONE || self.addons.list.status(&panel.addon) != Status::Running {
+        if self.addons.phone || self.addons.list.status(&panel.addon) != Status::Running {
             return; // switched off or removed
         }
         panel.catch_up(ui.ctx());
@@ -203,7 +209,7 @@ impl Player {
     /// The commands of add-ons for an album, an artist, a playlist and so on (`place`: one of
     /// `addonreach::PLACES`; `id`: its own, as `library` gives it), in its menu.
     pub(crate) fn addon_menu_of(&mut self, ui: &mut Ui, place: &str, id: &str, name: &str, songs: &[String]) {
-        if PHONE || crate::phone::is_phone(ui.ctx()) {
+        if self.addons.phone || crate::phone::is_phone(ui.ctx()) {
             return;
         }
         let of = Obj::new().put("of", place).put("id", id).put("name", name).build();
@@ -238,7 +244,7 @@ impl Player {
     /// The commands for the player itself, in the playback bar's More.
     pub(crate) fn addon_player_menu(&mut self, ui: &mut Ui) {
         let commands = self.addons.list.commands_for("player");
-        if PHONE || commands.is_empty() {
+        if self.addons.phone || commands.is_empty() {
             return;
         }
         if self.now.is_some() {
@@ -276,7 +282,7 @@ impl Player {
     /// Every frame, before the player's own keys (`keys()`): those of the add-ons, unless
     /// something is being typed.
     pub(crate) fn addon_keys(&mut self, ctx: &egui::Context) {
-        if PHONE || self.addons.list.entries.is_empty() || self.confirm.is_some() || ctx.egui_wants_keyboard_input() {
+        if self.addons.phone || self.addons.list.entries.is_empty() || self.confirm.is_some() || ctx.egui_wants_keyboard_input() {
             return;
         }
         let runs = |id: &str| self.addons.list.status(id) == Status::Running;

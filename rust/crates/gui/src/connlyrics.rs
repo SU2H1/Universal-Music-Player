@@ -38,6 +38,8 @@ pub(crate) struct ConnLyrics {
     retry_at: Option<Instant>,
     /// the other computer's version sends no lyrics (said in the log once)
     old: bool,
+    /// Android 1.17: the address, the pairing and the songs' prefix the add-ons were told of
+    told: Option<(String, String, String)>,
     tx: Sender<Answer>,
     rx: Receiver<Answer>,
 }
@@ -45,7 +47,7 @@ pub(crate) struct ConnLyrics {
 impl Default for ConnLyrics {
     fn default() -> ConnLyrics {
         let (tx, rx) = mpsc::channel();
-        ConnLyrics { kept: HashMap::new(), now: String::new(), next: String::new(), asking: 0, retry_at: None, old: false, tx, rx }
+        ConnLyrics { kept: HashMap::new(), now: String::new(), next: String::new(), asking: 0, retry_at: None, old: false, told: None, tx, rx }
     }
 }
 
@@ -63,7 +65,7 @@ impl ConnLyrics {
 
     /// Whether nothing was asked for since the library was opened.
     fn unused(&self) -> bool {
-        self.now.is_empty() && self.kept.is_empty() && self.asking == 0
+        self.now.is_empty() && self.kept.is_empty() && self.asking == 0 && self.told.is_none()
     }
 
     fn keep(&mut self, path: String, lyrics: Lyrics) {
@@ -81,9 +83,11 @@ impl Player {
         let Some(location) = self.connlib.connected.as_ref().map(|c| c.location.clone()) else {
             if !self.connlib.lyrics.unused() {
                 self.connlib.lyrics = ConnLyrics::default(); // (an answer under way goes nowhere)
+                self.addons.list.bridge.set_far_lyrics(None);
             }
             return;
         };
+        self.tell_addons_of_far_lyrics(&location);
         while let Ok(Answer { path, result }) = self.connlib.lyrics.rx.try_recv() {
             let l = &mut self.connlib.lyrics;
             l.asking -= 1;
@@ -140,6 +144,27 @@ impl Player {
                 }
             }
         }
+    }
+
+    /// Android 1.17: an add-on that asks for a song's lyrics (`song_data`: Karaoke) gets those of
+    /// the other computer's songs too, asked for on the add-on's own thread.
+    fn tell_addons_of_far_lyrics(&mut self, location: &str) {
+        let token = self.remote_link(location).map(|l| l.token.clone()).unwrap_or_default();
+        let prefix = self.connlib.connected.as_ref().map(|c| c.prefix.clone()).unwrap_or_default();
+        let whose = (location.to_string(), token, prefix);
+        if self.connlib.lyrics.told.as_ref() == Some(&whose) {
+            return;
+        }
+        self.connlib.lyrics.told = Some(whose.clone());
+        let (location, token, prefix) = whose;
+        let base = remote::Link { location, ..Default::default() }.base();
+        self.addons.list.bridge.set_far_lyrics(Some(std::sync::Arc::new(move |path: &str| {
+            let code = path.starts_with(&prefix).then(|| connlib::code_of_url(path)).flatten()?;
+            Some(remote::lyrics(&base, &token, &code).map(|l| match l {
+                Some((Status::Synced, text)) => text,
+                _ => String::new(),
+            }))
+        })));
     }
 
     /// Asks the computer at `location` for the lyrics of its song at the address `path`.

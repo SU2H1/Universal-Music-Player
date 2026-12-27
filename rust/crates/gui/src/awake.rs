@@ -1,8 +1,9 @@
 //! 2.52: keeps the display from switching itself off, and the screen saver away, while an
 //! add-on's stage that asks for it (`"awake": true`) is shown and a song plays: Windows'
-//! execution state, an activity of macOS's process info, and on Linux the desktop's
-//! `org.freedesktop.ScreenSaver` (KDE, GNOME, Xfce and others).  The system's own settings
-//! are never changed, and all of it ends with the app.
+//! execution state, an activity of macOS's process info, on Linux the desktop's
+//! `org.freedesktop.ScreenSaver` (KDE, GNOME, Xfce and others), and on Android (1.17) a flag of
+//! the app's window.  The system's own settings are never changed, and all of it ends with the
+//! app.
 
 /// The display kept on, while `set(true)`.
 #[derive(Default)]
@@ -102,10 +103,27 @@ fn hold(app: &str, end: &std::sync::mpsc::Receiver<()>) -> zbus::Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "android")]
 struct Held;
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "android")]
+impl Held {
+    fn new() -> Option<Held> {
+        said(crate::android::keep_awake(true)).then_some(Held)
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for Held {
+    fn drop(&mut self) {
+        crate::android::keep_awake(false);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
+struct Held;
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
 impl Held {
     fn new() -> Option<Held> {
         None
@@ -113,7 +131,7 @@ impl Held {
 }
 
 /// The log says when the system refused.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))]
 fn said(ok: bool) -> bool {
     if !ok {
         realhires::applog::warning("app", "The system did not let the player keep the display on.");

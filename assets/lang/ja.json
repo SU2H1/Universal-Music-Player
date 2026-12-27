@@ -1028,7 +1028,7 @@
   "Allow this app to install apps on the page Android opened, then come back and press Update now again.": "Androidが開いた画面でこのアプリにアプリのインストールを許可してから戻り、もう一度「今すぐアップデート」を押してください。",
   "The update was cancelled.": "アップデートはキャンセルされました。",
   "Android installs it over this copy; your library, playlists, settings and other data are kept.": "Androidがこのアプリに上書きしてインストールします。ライブラリ、プレイリスト、設定などのデータはそのまま残ります。",
-  "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. The commands an add-on adds to the songs' menus are offered by the desktop version only.": "アドオンはこのプレーヤー用に作られたプログラムです。Androidでは、64ビットARMプロセッサのAndroid用に作られた.soファイルがアドオンです。再生中の曲に合わせて動いたり、音を加工したりします。それぞれここでオフにしたり削除したりできます。アドオンが曲のメニューに追加するコマンドは、デスクトップ版でのみ使えます。",
+  "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. An add-on made for a phone too, such as Karaoke, has its own screen on the Library page. What an add-on adds to the songs' menus is offered by the desktop version only.": "アドオンはこのプレーヤー用に作られたプログラムです。Androidでは、64ビットARMプロセッサのAndroid用に作られた.soファイルがアドオンです。再生中の曲に合わせて動いたり、音を加工したりします。それぞれここでオフにしたり削除したりできます。スマートフォン用にも作られたアドオン（カラオケなど）は、ライブラリのページに専用の画面があります。アドオンが曲のメニューに追加する項目は、デスクトップ版でのみ使えます。",
   "This is not an add-on file: on Android an add-on is a .so file.": "これはアドオンのファイルではありません。Androidのアドオンは.soファイルです。",
   "Edit Tags": "タグを編集",
   "Tabs at the foot": "下部のタブ",

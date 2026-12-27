@@ -53,6 +53,12 @@
  *      picture's file (which no device may get) and the buttons "open" (opens the stage on the
  *      computer), "shut" (closes it) and "tell" (a notice on the device).  Its stage, and its
  *      command "did", say what a device did last.
+ *  14  "Test Pocket" (id "test.pocket", "stage": true, "phone": true, Android 1.17): its command
+ *      "sing" opens its stage and plays the song given. The stage says how large it is, the
+ *      lyrics the player gives for the song and whether the microphone may be heard (asked for
+ *      once), draws a colour far beyond its edges, and has the buttons "sheet" (opens a sheet,
+ *      which the back gesture closes with "away" and which keeps the display on), "allow" (asks
+ *      for the microphone again) and "leave".
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -119,6 +125,10 @@ static const char *INFO =
 static const char *INFO =
     "{\"id\": \"test.remote\", \"name\": \"Test Remote\", \"version\": \"1.0\", \"stage\": true, \"remote\": true, \"icon\": \"microphone\","
     " \"commands\": [{\"id\": \"open\", \"title\": \"Open the screen\"}, {\"id\": \"did\", \"title\": \"What was done\"}]}";
+#elif KIND == 14
+static const char *INFO =
+    "{\"id\": \"test.pocket\", \"name\": \"Test Pocket\", \"version\": \"1.0\", \"stage\": true, \"phone\": true, \"remote\": true, \"icon\": \"microphone\","
+    " \"commands\": [{\"id\": \"sing\", \"title\": \"Sing this\"}]}";
 #elif KIND == 8
 static const char *INFO = "{\"id\": \"test.scene\", \"name\": \"Test Scene\", \"version\": \"1.0\", \"scene\": true}";
 #else
@@ -581,6 +591,56 @@ static char *remote(const char *type, const char *message) {
     return copy_text(out);
 }
 
+/* KIND 14: whether the sheet is open, and how often the back gesture closed it */
+static int sheet = 0, backs = 0;
+
+static char *pocket(const char *type, const char *message) {
+    static char out[20000], request[5000], answer[9000];
+    char key[64] = "", lyrics[2000] = "", why[600] = "", more[600] = "";
+    double w = 0, h = 0;
+    if (strcmp(type, "command") == 0) {
+        path_of(message, on_stage, sizeof on_stage);
+        snprintf(out, sizeof out, "{\"stage\": true, \"play\": [\"%s\"]}", on_stage);
+        return copy_text(out);
+    }
+    if (strcmp(type, "input") == 0) {
+        text_after(message, "key", key, sizeof key);
+        if (strcmp(key, "away") == 0) backs++;
+        if (strcmp(key, "allow") == 0) ask("{\"call\": \"microphone\", \"ask\": true}", NULL, 0);
+        sheet = strcmp(key, "sheet") == 0;
+        return strcmp(key, "leave") == 0 ? copy_text("{\"stage\": false}") : NULL;
+    }
+    if (strcmp(type, "stage") != 0) return NULL;
+    if (strstr(message, "\"closed\"")) {
+        sheet = 0;
+        return NULL;
+    }
+    number_after(message, "width", &w);
+    number_after(message, "height", &h);
+    on_stage[0] = 0;
+    path_of(message, on_stage, sizeof on_stage);
+    if (on_stage[0]) {
+        snprintf(request, sizeof request, "{\"call\": \"song_data\", \"path\": \"%s\"}", on_stage);
+        ask(request, answer, sizeof answer);
+        text_after(answer, "lyrics", lyrics, sizeof lyrics);
+        text_after(answer, "lyrics_error", why, sizeof why);
+    }
+    ask("{\"call\": \"microphone\", \"ask\": \"once\"}", answer, sizeof answer);
+    if (sheet)
+        snprintf(more, sizeof more, ",{\"kind\": \"text\", \"x\": 20, \"y\": %.0f, \"size\": 16, \"text\": \"The sheet\"}", h - 40);
+    snprintf(out, sizeof out,
+             "{\"stage\": {\"bar\": false%s, \"shapes\": ["
+             "{\"kind\": \"rect\", \"x\": -300, \"y\": -300, \"w\": %.0f, \"h\": %.0f, \"fill\": \"#203040\"},"
+             "{\"kind\": \"text\", \"x\": 20, \"y\": 20, \"size\": 16, \"text\": \"%.0f by %.0f, back %d\"},"
+             "{\"kind\": \"text\", \"x\": 20, \"y\": 50, \"size\": 16, \"text\": \"words: %s%s\"},"
+             "{\"kind\": \"text\", \"x\": 20, \"y\": 80, \"size\": 16, \"text\": \"microphone %s\"},"
+             "{\"kind\": \"button\", \"key\": \"sheet\", \"x\": 20, \"y\": 120, \"w\": 100, \"h\": 48},"
+             "{\"kind\": \"button\", \"key\": \"allow\", \"x\": 140, \"y\": 120, \"w\": 100, \"h\": 48},"
+             "{\"kind\": \"button\", \"key\": \"leave\", \"x\": 260, \"y\": 120, \"w\": 100, \"h\": 48}%s]}}",
+             sheet ? ", \"back\": \"away\", \"awake\": true" : "", w + 600, h + 600, w, h, backs, lyrics, why, strstr(answer, "true") ? "allowed" : "refused", more);
+    return copy_text(out);
+}
+
 static char *handle(void *state, const char *message) {
     (void)state;
     char type[64] = "", id[64] = "", title[256];
@@ -601,6 +661,7 @@ static char *handle(void *state, const char *message) {
     if (KIND == 11) return at_rest(type, message);
     if (KIND == 10) return stage(type, message);
     if (KIND == 13) return remote(type, message);
+    if (KIND == 14) return pocket(type, message);
     if (strcmp(type, "playback") == 0) {
         char st[32] = "";
         text_after(message, "state", st, sizeof st);

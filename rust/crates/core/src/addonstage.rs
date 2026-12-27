@@ -149,6 +149,9 @@ pub struct Stage {
     pub no_pointer: bool,
     /// 2.56: the keys the add-on is told of while the stage is open
     pub keys: Vec<String>,
+    /// Android 1.17: the key of the `input` that a phone's back gesture sends ("": it closes the
+    /// stage)
+    pub back: String,
 }
 
 /// 2.52: the longest a picture stays before the add-on is asked for the next one.
@@ -298,6 +301,7 @@ pub fn wish(answer: &Value) -> Option<Wish> {
         awake: v.get("awake").and_then(Value::as_bool).unwrap_or(false),
         no_pointer: v.get("pointer").and_then(Value::as_bool) == Some(false),
         keys: crate::addonwindow::keys(v),
+        back: text(v, "back"),
     })))
 }
 
@@ -415,7 +419,7 @@ mod tests {
         assert_eq!(says(r#"{"stage": false}"#), Some(Wish::Close));
         assert_eq!(says(r#"{"stage": 3}"#), None);
         let Some(Wish::Show(s)) = says(
-            r##"{"stage": {"hold": true, "background": {"file": "/v/sea.mp4", "dim": 0.4}, "shapes": [
+            r##"{"stage": {"hold": true, "back": "leave", "background": {"file": "/v/sea.mp4", "dim": 0.4}, "shapes": [
                 {"kind": "rect", "x": 1, "y": 2, "w": 3, "h": 4, "round": 1, "fill": "#0102037f"},
                 {"kind": "hologram"},
                 {"kind": "path", "points": [0, 0], "line": "#ffffff"},
@@ -427,12 +431,12 @@ mod tests {
         ) else {
             panic!()
         };
-        assert!(s.hold);
+        assert!(s.hold && s.back == "leave");
         assert_eq!(s.background, Background { file: Some("/v/sea.mp4".into()), follow: false, dim: 0.4 });
         assert_eq!(s.controls.len(), 1);
         assert_eq!(s.songs, Some(Songs { key: "sing".into(), title: "Which one?".into() }));
         let Some(Wish::Show(none)) = says(r#"{"stage": {"songs": {"title": "Which one?"}}}"#) else { panic!() };
-        assert_eq!(none.songs, None);
+        assert_eq!((none.songs, none.back), (None, String::new()));
         let run = |t: &str, r: &str, fill| Run { text: t.into(), ruby: r.into(), fill };
         assert_eq!(
             s.shapes,

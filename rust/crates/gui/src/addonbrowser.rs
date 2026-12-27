@@ -196,7 +196,7 @@ pub fn addon_browser_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) 
             egui::ScrollArea::vertical().id_salt("addon-browser-list").max_height((screen.height() - 260.0).max(120.0)).show(ui, |ui| {
                 for l in shown {
                     let installed = p.addons.list.entries.iter().find(|e| e.id() == l.id).map(|e| &e.manifest);
-                    let offer = ix::offer(l, installed, here);
+                    let offer = ix::offer(l, installed, here, crate::APP_VERSION);
                     egui::Frame::new()
                         .fill(pal.zebra)
                         .corner_radius(egui::CornerRadius::same(8))

@@ -88,7 +88,8 @@ impl IdleWatch {
 impl Player {
     /// Every frame, before the keys are read: whether an add-on's stage comes by itself, or goes.
     pub(crate) fn idle_tick(&mut self, ctx: &egui::Context) {
-        if cfg!(target_os = "android") {
+        if self.addons.phone {
+            self.keep_awake(true);
             return;
         }
         let playing = self.is_playing();
@@ -148,9 +149,10 @@ impl Player {
             || ctx.memory(|m| m.layer_ids().any(|l| matches!(l.order, Order::Middle | Order::Foreground) && m.areas().is_visible(&l)))
     }
 
-    /// The display stays on while a stage that wants it is shown and a song plays.
+    /// The display stays on while a stage that wants it is shown and a song plays (on a phone,
+    /// whose display goes off after some seconds, also while none does).
     pub(crate) fn keep_awake(&mut self, shown: bool) {
-        let wanted = shown && self.is_playing() && self.addons.stage.as_ref().and_then(|s| s.shown.as_ref()).is_some_and(|s| s.awake);
+        let wanted = shown && (self.is_playing() || self.addons.phone) && self.addons.stage.as_ref().and_then(|s| s.shown.as_ref()).is_some_and(|s| s.awake);
         self.addons.awake.set(wanted);
     }
 }

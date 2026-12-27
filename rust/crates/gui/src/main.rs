@@ -32,6 +32,8 @@ mod addonpanel; // 2.42: an add-on's window
 mod addonpictures; // 2.56: the pictures add-ons show
 mod addonremote; // 2.60: the remote of a paired player's add-on
 #[cfg(test)]
+mod addonphone117;
+#[cfg(test)]
 mod addonremote260;
 #[cfg(test)]
 mod addons256;

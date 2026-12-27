@@ -1,5 +1,6 @@
 package io.github.su2h1.universalmusicplayer;
 
+import android.Manifest;
 import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -14,6 +15,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -402,18 +404,46 @@ public class UmpActivity extends NativeActivity {
 
     /** Android 1.15.1: whether the app may know the phone's approximate location ({@link Where}). */
     public boolean placeAllowed() {
-        return Where.allowed(this);
+        return Ask.allowed(this, Where.PERMISSION);
     }
 
-    /** Called by the app from its own thread (Android 1.15.1): Android's question for it ({@link Where#ask}). */
-    public void askPlace(final int how) {
+    /** Called by the app from its own thread (Android 1.15.1): Android's question for it ({@link Ask#user}). */
+    public void askPlace(int how) {
+        ask(Where.PERMISSION, "where", how);
+    }
+
+    private void ask(final String permission, final String kept, final int how) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    Where.ask(UmpActivity.this, how);
+                    Ask.user(UmpActivity.this, permission, kept, how);
                 } catch (RuntimeException e) {
-                    log(true, "The question for the location could not be shown: " + e);
+                    log(true, "The question for " + permission + " could not be shown: " + e);
+                }
+            }
+        });
+    }
+
+    /** Android 1.17: whether an add-on may hear the microphone (Karaoke). */
+    public boolean microphoneAllowed() {
+        return Ask.allowed(this, Manifest.permission.RECORD_AUDIO);
+    }
+
+    /** Called by the app from any thread (Android 1.17): Android's question for it. */
+    public void askMicrophone(int how) {
+        ask(Manifest.permission.RECORD_AUDIO, "microphone", how);
+    }
+
+    /** Called by the app from its own thread (Android 1.17): the display stays on while the app is shown. */
+    public void keepAwake(final boolean on) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (on) {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 }
             }
         });

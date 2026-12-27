@@ -72,7 +72,7 @@ pub const MAX_INFO_BYTES: usize = 256 * 1024;
 pub const SETTING_KINDS: [&str; 10] = ["text", "number", "toggle", "choice", "file", "folder", "colour", "secret", "note", "button"];
 /// The player's requests an add-on can make (`UmpHost::call`), besides those the app answers
 /// (`addonreach::ASKS`).
-pub const CALLS: [&str; 26] = [
+pub const CALLS: [&str; 27] = [
     "version",
     "now_playing",
     "settings",
@@ -105,6 +105,8 @@ pub const CALLS: [&str; 26] = [
     "cover",
     "pixels",
     "sound_now",
+    // Android 1.17: whether the app may hear the phone's microphone, and Android's question for it
+    "microphone",
 ];
 
 /// The folder in the add-ons folder that holds each add-on's own files (`folders`).
@@ -114,8 +116,9 @@ const DATA_FOLDER: &str = "data";
 pub const QUESTION: &str = "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.";
 pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add pages and commands in the menus, follow what is played or change the sound; each one can be switched off or removed here.";
 /// APK 1.1: the note on a phone, where an add-on's song commands are not offered (the user's
-/// rule of 2026-12-14: no add-ons in any phone menu).
-pub const NOTE_ANDROID: &str = "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. The commands an add-on adds to the songs' menus are offered by the desktop version only.";
+/// rule of 2026-12-14: no add-ons in any phone menu), and only the screen of one made for a phone
+/// (1.17).
+pub const NOTE_ANDROID: &str = "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. An add-on made for a phone too, such as Karaoke, has its own screen on the Library page. What an add-on adds to the songs' menus is offered by the desktop version only.";
 pub const NONE_YET: &str = "No add-on is installed.";
 pub const WRONG_FILE_WINDOWS: &str = "This is not an add-on file: on Windows an add-on is a .dll file.";
 pub const WRONG_FILE_MACOS: &str = "This is not an add-on file: on macOS an add-on is a .dylib file.";
@@ -452,6 +455,8 @@ pub struct Manifest {
     pub follows: Vec<String>,
     /// 2.60: paired phones and other computers can work it (`addonremote.rs`)
     pub remote: bool,
+    /// Android 1.17: made for a phone too, where its stage is offered then
+    pub phone: bool,
 }
 
 /// A text without control characters, at most `limit` characters.
@@ -583,6 +588,7 @@ impl Manifest {
             side: v.get("side").and_then(Value::as_bool).unwrap_or(false),
             follows: v.get("follows").map(|f| named(&reach::TOPICS, f)).unwrap_or_default(),
             remote: v.get("remote").and_then(Value::as_bool).unwrap_or(false),
+            phone: v.get("phone").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -605,6 +611,7 @@ impl Manifest {
             .put_if("side", self.side, || true.into())
             .put_if("follows", !self.follows.is_empty(), || Value::Array(self.follows.iter().map(|t| t.as_str().into()).collect()))
             .put_if("remote", self.remote, || true.into())
+            .put_if("phone", self.phone, || true.into())
             .build()
     }
 
@@ -815,6 +822,29 @@ pub fn probe_main(args: &[String]) -> i32 {
 
 static ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// A copy of an add-on in the app's own storage, which goes when this is dropped: Android's loader
+/// takes a library only from there, not from Download or another folder of the user's.
+struct OwnCopy(PathBuf);
+
+impl OwnCopy {
+    /// None: the file lies below `own` already, as one the app downloaded does.
+    fn of(path: &str, own: &Path) -> std::io::Result<Option<OwnCopy>> {
+        if Path::new(path).starts_with(own) {
+            return Ok(None);
+        }
+        let n = ANSWERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let copy = OwnCopy(own.join(format!("realhires-addon-{}-{n}{}", std::process::id(), suffix(app_system()))));
+        std::fs::copy(path, &copy.0)?;
+        Ok(Some(copy))
+    }
+}
+
+impl Drop for OwnCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Check `path` in a process of its own: `command(add-on, answer)` makes the command that
 /// runs `probe_main()` (the app's own executable with `PROBE_ARG`).  Its manifest, or the
 /// reason when it fails, crashes or does not finish within `timeout`.  Written to the log.
@@ -832,6 +862,12 @@ fn probe_unlogged(path: &str, command: impl FnOnce(&str, &str) -> Command, timeo
     if !why.is_empty() {
         return Err(why);
     }
+    let copy = if cfg!(target_os = "android") {
+        OwnCopy::of(path, &std::env::temp_dir()).map_err(|e| load_failed(&e.to_string()))?
+    } else {
+        None
+    };
+    let path = &copy.as_ref().map_or(path.into(), |c| c.0.to_string_lossy());
     let answer = std::env::temp_dir().join(format!(
         "realhires-addon-{}-{}.json",
         std::process::id(),
@@ -911,6 +947,10 @@ pub struct Bridge {
     pub desk: Desk,
     pub pictures: Pictures,
     listen: Mutex<Option<Listen>>,
+    /// Android 1.17: the phone's microphone (None on a computer), and the lyrics of the songs of
+    /// another computer's library while that is in use
+    microphone: Mutex<Option<Microphone>>,
+    far_lyrics: Mutex<Option<FarLyrics>>,
     /// 2.60: the add-ons with a remote, for the threads that answer paired devices
     pub remotes: Remotes,
     dir: PathBuf,
@@ -920,6 +960,14 @@ pub struct Bridge {
 
 /// Lists the names of the output devices, on the thread of the add-on that asks.
 pub type Outputs = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+
+/// Whether the phone lets the app hear its microphone; first the user is asked for it: never
+/// (None), unless they were asked before (false), or because they want it (true).
+pub type Microphone = Arc<dyn Fn(Option<bool>) -> bool + Send + Sync>;
+
+/// The synced lyrics of a song of another computer's library ("": it has none; Err: why that
+/// computer could not be asked), or None for every other song.
+pub type FarLyrics = Arc<dyn Fn(&str) -> Option<Result<String, String>> + Send + Sync>;
 
 impl Default for Bridge {
     fn default() -> Self {
@@ -937,6 +985,8 @@ impl Default for Bridge {
             desk: Desk::default(),
             pictures: Pictures::default(),
             listen: Mutex::default(),
+            microphone: Mutex::default(),
+            far_lyrics: Mutex::default(),
             remotes: Remotes::default(),
             dir: folder(),
             wake: Mutex::new(None),
@@ -978,6 +1028,20 @@ impl Bridge {
     pub fn set_listen(&self, listen: Listen) {
         if let Ok(mut l) = self.listen.lock() {
             *l = Some(listen);
+        }
+    }
+
+    /// Android 1.17: what asks Android for the microphone (`microphone`).
+    pub fn set_microphone(&self, phone: Microphone) {
+        if let Ok(mut m) = self.microphone.lock() {
+            *m = Some(phone);
+        }
+    }
+
+    /// Android 1.17: what knows the lyrics of another computer's songs (`song_data`).
+    pub fn set_far_lyrics(&self, lyrics: Option<FarLyrics>) {
+        if let Ok(mut l) = self.far_lyrics.lock() {
+            *l = lyrics;
         }
     }
 
@@ -1055,7 +1119,7 @@ impl Bridge {
                 .put("api", API_VERSION)
                 .put("player", crate::VERSION)
                 .put("language", crate::i18n::language())
-                .put("system", app_system())
+                .put("system", shown_system())
                 // 2.56: every call this player answers, so that an add-on can ask before it needs one
                 .put("can", Value::Array(CALLS.iter().chain(&reach::ASKS).map(|c| (*c).into()).collect()))
                 .build(),
@@ -1071,12 +1135,14 @@ impl Bridge {
             // a song's synced lyrics (its .lrc file, else those inside it) and the player's FFmpeg
             "song_data" => {
                 let path = req.get("path").and_then(Value::as_str).unwrap_or("");
-                let lyrics = match crate::lyrics::read_lyrics_file(path) {
-                    Some((crate::lyrics::Status::Synced, text, _)) => text,
-                    _ => String::new(),
-                };
+                let far = self.far_lyrics.lock().ok().and_then(|l| l.clone());
+                let lyrics = far.and_then(|l| l(path)).unwrap_or_else(|| match crate::lyrics::read_lyrics_file(path) {
+                    Some((crate::lyrics::Status::Synced, text, _)) => Ok(text),
+                    _ => Ok(String::new()),
+                });
+                let (lyrics, why) = lyrics.map_or_else(|e| (String::new(), e), |text| (text, String::new()));
                 let ffmpeg = crate::probe::tool("ffmpeg").to_string_lossy().into_owned();
-                Obj::new().put("lyrics", lyrics).put("ffmpeg", ffmpeg).build()
+                Obj::new().put("lyrics", lyrics).put_if("lyrics_error", !why.is_empty(), || why.into()).put("ffmpeg", ffmpeg).build()
             }
             "sound_position" => {
                 let (path, at) = self.sound.lock().map(|s| s.clone()).unwrap_or_default();
@@ -1132,6 +1198,15 @@ impl Bridge {
             "sound_now" => {
                 let listen = self.listen.lock().ok().and_then(|l| l.clone());
                 reach::heard_json(listen.and_then(|l| l(reach::frames_for(&req))).as_ref(), &req)
+            }
+            "microphone" => {
+                let phone = self.microphone.lock().ok().and_then(|m| m.clone());
+                let ask = match req.get("ask") {
+                    Some(v) if v.as_str() == Some("once") => Some(false),
+                    Some(v) if v.as_bool() == Some(true) => Some(true),
+                    _ => None,
+                };
+                Obj::new().put("allowed", phone.is_none_or(|m| m(ask))).build()
             }
             call if reach::ASKS.contains(&call) => self.desk.ask(addon, call, &req, || self.wake()),
             "save_settings" => {
@@ -2111,7 +2186,7 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 14] = [
+    pub const KINDS: [(&str, u32); 15] = [
         ("good", 0),
         ("crash", 1),
         ("hang", 2),
@@ -2126,6 +2201,7 @@ pub mod test_addons {
         ("idle", 11),
         ("relay", 12),
         ("remote", 13),
+        ("pocket", 14),
     ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 
@@ -2218,6 +2294,31 @@ mod tests {
         super::write_read_only(&file, b"two").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"two");
         std::fs::remove_file(&file).unwrap(); // Remove… still deletes it
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Android 1.17: a phone checks an add-on from Download in the app's own storage.
+    #[test]
+    fn a_file_from_download_is_checked_as_a_copy_of_the_apps_own() {
+        let dir = std::env::temp_dir().join(format!("rhr-addon-own-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (own, download) = (dir.join("own"), dir.join("Download"));
+        std::fs::create_dir_all(own.join("downloads")).unwrap();
+        std::fs::create_dir_all(&download).unwrap();
+        let (theirs, ours) = (download.join("x.so"), own.join("downloads").join("y.so"));
+        std::fs::write(&theirs, b"one").unwrap();
+        std::fs::write(&ours, b"two").unwrap();
+        let of = |p: &std::path::Path| super::OwnCopy::of(&p.to_string_lossy(), &own);
+        let copy = of(&theirs).unwrap().unwrap();
+        assert!(copy.0.starts_with(&own));
+        assert_eq!(std::fs::read(&copy.0).unwrap(), b"one");
+        // what was downloaded by the app is there already
+        assert!(of(&ours).unwrap().is_none());
+        // the copies go, also one that failed, and the user's file stays
+        assert!(of(&download.join("missing.so")).is_err());
+        drop(copy);
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1);
+        assert!(theirs.is_file() && ours.is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
