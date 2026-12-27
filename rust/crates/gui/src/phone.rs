@@ -520,7 +520,8 @@ pub(crate) fn keep_in_view(r: &egui::Response) {
 /// its picture, "make it stiff"), and its scroll bar is a thin mark a finger cannot grab, so it
 /// never takes a tap meant for a button beside it ("Scroll bar reacts when trying to press X
 /// button"); the content scrolls under the finger. A computer keeps egui's own (put back when a
-/// narrow window grows wide again).
+/// narrow window grows wide again). Android 1.14: the explanation that a held finger opens fits
+/// the screen (egui's is 500 points wide, and a phone is 360 to 430).
 pub fn phone_scrolling(ctx: &egui::Context, phone: bool) {
     let id = egui::Id::NULL.with("computer-scroll-style");
     let style = ctx.global_style();
@@ -539,12 +540,14 @@ pub fn phone_scrolling(ctx: &egui::Context, phone: bool) {
             scroll.floating_width = 2.0;
             scroll.bar_inner_margin = 0.0;
             scroll.bar_outer_margin = 2.0;
+            s.spacing.tooltip_width = 320.0;
         });
     } else {
         let saved: Option<egui::style::ScrollStyle> = ctx.data(|d| d.get_temp(id));
         ctx.all_styles_mut(|s| {
             s.spacing.scroll = saved.clone().unwrap_or_default();
             s.spacing.scroll.kinetic.rubber_band = true;
+            s.spacing.tooltip_width = egui::style::Spacing::default().tooltip_width;
         });
     }
 }

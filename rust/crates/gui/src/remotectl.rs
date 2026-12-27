@@ -495,7 +495,7 @@ impl Player {
                         // 2.43: a phone (it receives songs) is asked what it has right away
                         let phone = self.remote.players.iter().any(|p| p.location == location && p.receives);
                         self.phones.forget_answer(&location);
-                        self.state.remote_links.insert(0, Link { name, location, udn, token, phone, key: String::new(), profile, home, paused: None });
+                        self.state.remote_links.insert(0, Link { name, location, udn, token, phone, key: String::new(), profile, home, ..Default::default() });
                         self.state.remote_links.truncate(MAX_LINKS);
                         self.save_state();
                     }

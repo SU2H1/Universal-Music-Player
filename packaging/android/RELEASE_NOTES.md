@@ -1,9 +1,7 @@
 ## What's new in <version>
 
-- The phone **disconnects from your PC's library by itself** when no song has played for 5 minutes. Your phone's own library is back then, and the notification of the paused song is gone.
-- Open the app again, and it connects by itself, with the paused song where you left it. If the app was open all the time, tap **Connect** at the top.
-- It stays connected while you use the app, while songs are being downloaded from the PC, and while the PC itself plays for you with **Play On**.
-- To stay connected all the time, turn off **Settings → Network → Disconnect when no song plays**.
+- **Settings → Network → Connect to your computer automatically** decides when the phone connects to your PC's library by itself: **Every time the app opens** (also after you pressed **Disconnect**), **Unless I disconnected** (as before), or **Only when I tap Connect**.
+- **Settings → Network → Disconnect when no song plays** now has a time: after 1, 3, 5, 10, 15 or 30 minutes, after 1 hour, or **Never**. It stays at 5 minutes until you change it; if you had turned it off, it is at **Never**.
 
 ## Download and install
 

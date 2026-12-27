@@ -228,6 +228,7 @@ mod remotectl;
 mod remotepage; // 2.53: the page of a paired player
 mod connlib;
 mod connlyrics; // 2.55.1: the lyrics of the songs of another computer's library
+mod connauto; // Android 1.14.0: when a phone connects to it by itself
 mod connidle; // Android 1.13.0: its library is left by itself while no song plays
 mod connsong; // 2.59 / Android 1.12.0: Properties…, audiobooks and Home's pins of its songs
 mod mediacontrols;
@@ -273,6 +274,8 @@ mod playthere253;
 mod connlyrics2551;
 #[cfg(test)]
 mod phonedownload110;
+#[cfg(test)]
+mod connauto114; // Android 1.14.0: the options for connecting and disconnecting by itself
 #[cfg(test)]
 mod connidle113; // Android 1.13.0: its library is left by itself while no song plays
 #[cfg(test)]

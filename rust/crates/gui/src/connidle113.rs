@@ -8,7 +8,7 @@
 //!   and has Connect, and nothing connects while the app stays open.
 //! * The app opened again connects by itself, with the paused song, its place, its Up Next and the
 //!   full-screen player; so does the next start of the app, with the song's album.
-//! * With the setting off nothing of it happens.
+//! * With Never in the settings nothing of it happens (the other choices: `connauto114.rs`).
 //! * Play on the widget brings the song back and plays it; Disconnect forgets it.
 
 use egui::{pos2, vec2, Rect};
@@ -25,7 +25,7 @@ use crate::player::{Page, Player};
 const SOON: Duration = Duration::from_millis(1000);
 
 /// Runs the app for `time`.
-fn wait(ctx: &egui::Context, p: &mut Player, time: Duration) {
+pub(crate) fn wait(ctx: &egui::Context, p: &mut Player, time: Duration) {
     let t0 = Instant::now();
     while t0.elapsed() < time {
         run(ctx, p, vec![]);
@@ -34,7 +34,7 @@ fn wait(ctx: &egui::Context, p: &mut Player, time: Duration) {
 }
 
 /// The app in the background: only `Player::logic()` runs, as `android.rs` calls it.
-fn hidden(ctx: &egui::Context, p: &mut Player) {
+pub(crate) fn hidden(ctx: &egui::Context, p: &mut Player) {
     let mut raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, 915.0))), ..Default::default() };
     raw.viewports.insert(egui::ViewportId::ROOT, egui::ViewportInfo { minimized: Some(true), ..Default::default() });
     let _ = ctx.run_logic(&raw, |ctx| p.logic(ctx));
@@ -64,8 +64,8 @@ fn a_phone_leaves_a_computers_library_when_no_song_plays_113() {
     let ctx = egui::Context::default();
     let (mut p, own) = phone(&ctx, &tmp);
     p.state.remote_links = vec![link];
-    assert!(p.connlib.rest.after.is_none(), "only on Android");
-    p.connlib.rest.after = Some(SOON);
+    assert!(!p.connlib.rest.on, "only on Android");
+    (p.connlib.rest.on, p.connlib.rest.soon) = (true, Some(SOON));
     p.connect_library(&location);
     run_until(&ctx, &mut p, "the computer's library", |p| p.connlib.is_connected());
     let path = |p: &Player, title: &str| p.lib.tracks.iter().find(|t| t.title == title).unwrap().path.clone();
@@ -87,11 +87,11 @@ fn a_phone_leaves_a_computers_library_when_no_song_plays_113() {
     }
     assert!(p.connlib.is_connected(), "not under the user's finger");
 
-    // ---- nor while the setting is off
-    p.scanner.cfg.idle_disconnect = false;
+    // ---- nor with Never in Settings → Network → Disconnect when no song plays
+    p.scanner.cfg.disconnect_after = "Never".into();
     wait(&ctx, &mut p, SOON * 2);
-    assert!(p.connlib.is_connected(), "Settings → Network → Disconnect when no song plays is off");
-    p.scanner.cfg.idle_disconnect = true;
+    assert!(p.connlib.is_connected());
+    p.scanner.cfg.disconnect_after = realhires::settings::Settings::default().disconnect_after;
 
     // ---- then it is left by itself: the phone's library, on the page that was open
     run_until(&ctx, &mut p, "the phone's library", |p| !p.connlib.is_connected() && p.lib.tracks.len() == 1);
@@ -107,7 +107,7 @@ fn a_phone_leaves_a_computers_library_when_no_song_plays_113() {
     assert!(p.connlib.connecting().is_none() && !p.connlib.is_connected(), "not while the app stays open");
     p.go(Page::Network(String::new()));
     let t = settle(&ctx, &mut p);
-    assert!(shows(&t, "Disconnected: no song played for 5 minutes.") && t.iter().all(|(_, r)| r.right() <= W), "{t:?}");
+    assert!(shows(&t, "Disconnected. No song played for 5 minutes.") && t.iter().all(|(_, r)| r.right() <= W), "{t:?}");
     // (All Songs is one of the pages whose line is only there when something is amiss)
     p.go(Page::AllSongs);
     let t = settle(&ctx, &mut p);
@@ -168,7 +168,7 @@ fn a_phone_leaves_a_computers_library_when_no_song_plays_113() {
     run_until(&ctx, &mut p, "the song's place", |p| p.engine.position().is_some_and(|s| (s - at).abs() < 0.5));
 
     // ---- Disconnect: nothing of it is kept, and opening the app connects no more
-    p.connlib.rest.after = Some(SOON);
+    (p.connlib.rest.on, p.connlib.rest.soon) = (true, Some(SOON));
     run_until(&ctx, &mut p, "the phone's library", |p| !p.connlib.is_connected());
     assert_eq!(p.library_stand(&location), Stand::Resting);
     p.disconnect_library();

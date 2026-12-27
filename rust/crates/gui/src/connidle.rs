@@ -1,29 +1,52 @@
 //! Android 1.13: the phone leaves the computer's library by itself, in the user's words of
 //! 2026-12-26: "After 5 minutes of not playing a song disconnect automatically".
 //!
-//! * `rest_tick()`: once no song has played for `IDLE`, the library is left as with Disconnect
+//! * `rest_tick()`: once no song has played for as long as was chosen (5 minutes at first), the library is left as with Disconnect
 //!   (`rest_library()`): the phone's own is back, the connection ends, and the paused song's
 //!   notification goes.  Not while somebody uses the app (a touch in the last minute), while
 //!   songs are downloaded from there or a change made here could not be sent yet, or while the
 //!   computer itself is played on (Play On).
 //! * The choice of the library stays (`PlayerState::connected_library`), so the app connects by
-//!   itself when it is opened again, or at its next start, as it did before.  While it stays open
+//!   itself when it is opened again, or at its next start (`connauto.rs`).  While it stays open
 //!   the line above the pages has Connect.
 //! * The paused song is there again then, where it was (`back_to_paused()`): with its Up Next
 //!   while the app has kept running, else with its album (`remote::Link::paused` in player.json).
-//! * Settings → Network → "Disconnect when no song plays" turns it off (`idle_disconnect`, the
-//!   user's "Add option to disable auto disconnect" of 2026-12-27).
+//! * Settings → Network → "Disconnect when no song plays" has the time, or Never (`disconnect_after`;
+//!   the user's asks of 2026-12-27, "Add option to disable auto disconnect" and "disconnect after X
+//!   minute or never").
 //! * Only on Android: a computer's window stays open all day.
 
 use std::time::{Duration, Instant, SystemTime};
 
 use realhires::connlib::code_of_url;
 use realhires::playqueue::PlayQueue;
+use realhires::tr;
 
 use crate::player::{Page, Player};
 
-/// How long no song has played when the phone leaves the computer's library.
-pub(crate) const IDLE: Duration = Duration::from_secs(5 * 60);
+/// Somebody who touched the app so short a time ago uses it.
+const IN_USE: Duration = Duration::from_secs(60);
+
+/// Why a computer's library that was chosen is not in use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Left {
+    /// no song had played for so many minutes
+    Idle(u64),
+    /// 1.14: the app has started, and connects only with a tap (`connauto.rs`)
+    Start,
+}
+
+impl Left {
+    /// The sentence for it.
+    pub fn text(self) -> String {
+        match self {
+            Left::Idle(1) => tr!("No song played for 1 minute.").to_string(),
+            Left::Idle(60) => tr!("No song played for 1 hour.").to_string(),
+            Left::Idle(n) => tr!("No song played for {n} minutes.", n = n).to_string(),
+            Left::Start => tr!("Not connected").to_string(),
+        }
+    }
+}
 
 /// What the paused song goes on with: Up Next, its name and its page.
 struct UpNext {
@@ -36,14 +59,16 @@ struct UpNext {
 }
 
 pub(crate) struct Rest {
-    /// after how long the library is left (None: never)
-    pub after: Option<Duration>,
+    /// the library is left by itself: on a phone
+    pub on: bool,
+    /// (the tests': a second or so in place of the minutes)
+    pub soon: Option<Duration>,
     /// since when no song plays: a phone that sleeps stops the first clock, not the second
     quiet: Option<(Instant, SystemTime)>,
     /// the last touch
     touched: Option<Instant>,
-    /// the library was left by itself, and is not used again yet
-    pub left: bool,
+    /// the library is not in use although it was chosen: it was left by itself, or waits for a tap
+    pub left: Option<Left>,
     up_next: Option<UpNext>,
     /// Play was pressed outside the app (the widget): the song plays once it is back
     play: bool,
@@ -51,14 +76,14 @@ pub(crate) struct Rest {
 
 impl Default for Rest {
     fn default() -> Rest {
-        Rest { after: cfg!(target_os = "android").then_some(IDLE), quiet: None, touched: None, left: false, up_next: None, play: false }
+        Rest { on: cfg!(target_os = "android"), soon: None, quiet: None, touched: None, left: None, up_next: None, play: false }
     }
 }
 
 impl Rest {
     /// The library is used again, or the user left it.
     pub fn over(&mut self) {
-        self.left = false;
+        self.left = None;
         self.quiet = None;
     }
 
@@ -71,10 +96,11 @@ impl Rest {
 impl Player {
     /// Each tick while another computer's library is in use.
     pub(crate) fn rest_tick(&mut self, shown_again: bool) {
-        let Some(after) = self.connlib.rest.after.filter(|_| self.scanner.cfg.idle_disconnect) else {
-            self.connlib.rest.quiet = None; // (turned on again, the five minutes start then)
+        let Some(minutes) = self.scanner.cfg.disconnect_minutes().filter(|_| self.connlib.rest.on) else {
+            self.connlib.rest.quiet = None; // (chosen later, the minutes start then)
             return;
         };
+        let after = self.connlib.rest.soon.unwrap_or(Duration::from_secs(minutes * 60));
         let Some(c) = &self.connlib.connected else {
             self.connlib.rest.quiet = None;
             return;
@@ -95,14 +121,14 @@ impl Player {
         }
         let (since, clock) = *rest.quiet.get_or_insert_with(|| (Instant::now(), SystemTime::now()));
         let idle = since.elapsed().max(clock.elapsed().unwrap_or_default());
-        let used = rest.touched.is_some_and(|t| t.elapsed() < after / 5);
+        let used = rest.touched.is_some_and(|t| t.elapsed() < after.min(IN_USE));
         if idle >= after && !used {
-            self.rest_library();
+            self.rest_library(minutes);
         }
     }
 
     /// Leaves the computer's library by itself; what was paused is kept.
-    fn rest_library(&mut self) {
+    fn rest_library(&mut self, minutes: u64) {
         let Some(c) = &self.connlib.connected else { return };
         let (location, name) = (c.location.clone(), c.name.clone());
         let now = self.now.as_ref().filter(|n| n.active && self.connlib.owns(&n.path)).map(|n| n.path.clone());
@@ -116,8 +142,8 @@ impl Player {
         });
         self.leave_full_screen();
         self.leave_connected(true);
-        realhires::applog::info("Network", &format!("The library of {name} was left by itself: no song had played for a while."));
-        self.connlib.rest.left = true;
+        realhires::applog::info("Network", &format!("The library of {name} was left by itself: no song had played for {minutes} min."));
+        self.connlib.rest.left = Some(Left::Idle(minutes));
         self.connlib.rest.up_next = up_next;
         self.state.connected_library = location.clone();
         if let Some(l) = self.state.remote_links.iter_mut().find(|l| l.location == location) {
@@ -165,7 +191,7 @@ impl Player {
     /// on once the library is back.  False: there is none.
     pub(crate) fn play_paused_there(&mut self) -> bool {
         let location = self.state.connected_library.clone();
-        if !self.connlib.rest.left || self.remote_link(&location).is_none_or(|l| l.paused.is_none()) {
+        if self.connlib.rest.left.is_none() || self.remote_link(&location).is_none_or(|l| l.paused.is_none()) {
             return false;
         }
         self.connect_library(&location);

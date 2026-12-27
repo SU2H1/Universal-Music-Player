@@ -13,6 +13,7 @@
 use egui::{pos2, vec2, CornerRadius, Frame, Margin, Rect, RichText, Sense, Ui};
 use realhires::{connlib, netshare, remote, tr};
 
+use crate::connidle::Left;
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::pages::{elided, text_width};
@@ -58,7 +59,8 @@ pub(crate) enum Stand {
     Ready,
     /// it could not be used, and is not asked again
     Failed,
-    /// Android 1.13: left by itself because no song played (`connidle.rs`)
+    /// Android 1.13: left by itself because no song played (`connidle.rs`); 1.14: connected to only
+    /// with a tap (`connauto.rs`)
     Resting,
     /// another library is in use
     Other,
@@ -85,7 +87,7 @@ impl Player {
         if c.error.is_empty() {
             return match () {
                 _ if c.connecting().is_some() => Stand::Connecting,
-                _ if c.rest.left => Stand::Resting,
+                _ if c.rest.left.is_some() => Stand::Resting,
                 _ => Stand::Other,
             };
         }
@@ -149,6 +151,10 @@ impl Player {
         let mut note = None;
         for (location, name) in &computers {
             let stand = self.library_stand(location);
+            let resting = self.connlib.rest.left.map_or(String::new(), |why| match why {
+                Left::Idle(_) => format!("{} {}", tr!("Disconnected."), why.text()),
+                Left::Start => why.text(),
+            });
             let under = match stand {
                 Stand::InUse | Stand::Other => "",
                 Stand::Connecting => tr!("Connecting…"),
@@ -157,7 +163,7 @@ impl Player {
                 Stand::Detour => tr!("Connected, but the music can't get through."),
                 Stand::Ready => tr!("Ready. It opens when the music stops, or with a tap."),
                 Stand::Failed => tr!("Could not be used"),
-                Stand::Resting => tr!("Disconnected: no song played for 5 minutes."),
+                Stand::Resting => &resting,
             };
             let used = matches!(stand, Stand::InUse | Stand::Away | Stand::Detour);
             let label = tr!("{name}'s library", name = name).to_string();
@@ -338,7 +344,8 @@ impl Player {
         let network = matches!(&self.page, Page::Network(k) if k.is_empty());
         let library = self.page == Page::Library; // (a tap on its row leads there)
         // Android 1.13: on every page its songs have just gone from, until one of the phone's plays
-        let gone = stand == Stand::Resting && self.now.is_none();
+        let why = self.connlib.rest.left.filter(|_| stand == Stand::Resting);
+        let gone = matches!(why, Some(Left::Idle(_))) && self.now.is_none();
         if stand == Stand::Other || network || !(self.phone_root() || library || gone || matches!(stand, Stand::Away | Stand::Detour)) {
             return;
         }
@@ -351,14 +358,15 @@ impl Player {
             Stand::Detour => tr!("Music from {name} can't get through", name = name).to_string(),
             Stand::Ready => tr!("{name}'s library is ready", name = name).to_string(),
             Stand::Failed => tr!("{name}'s library could not be used", name = name).to_string(),
-            Stand::Resting => tr!("Disconnected from {name}", name = name).to_string(),
-            Stand::InUse | Stand::Other => tr!("{name}'s library", name = name).to_string(),
+            Stand::Resting if why != Some(Left::Start) => tr!("Disconnected from {name}", name = name).to_string(),
+            Stand::Resting | Stand::InUse | Stand::Other => tr!("{name}'s library", name = name).to_string(),
         };
+        let resting = why.map_or(String::new(), Left::text);
         let under = match stand {
             Stand::Away | Stand::Waiting | Stand::NotShared => tr!("The app keeps trying. Tap for more."),
             Stand::Ready => tr!("It opens when the music stops."),
             Stand::Failed | Stand::Detour => tr!("Tap for more."),
-            Stand::Resting => tr!("No song played for 5 minutes."),
+            Stand::Resting => &resting,
             _ => "",
         };
         let button = match stand {

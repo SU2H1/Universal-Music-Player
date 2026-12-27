@@ -45,6 +45,7 @@ use realhires::remote::{self, Offer};
 use realhires::stats::Play;
 use realhires::{netshare, tr, upnp};
 
+use crate::connidle::Left;
 use crate::look::Palette;
 use crate::player::{LibView, Page, Player};
 
@@ -390,7 +391,7 @@ impl Player {
     }
 
     /// Asks the paired player at `location` for its library, in a thread of its own.
-    fn start_connecting(&mut self, location: &str) -> bool {
+    pub(crate) fn start_connecting(&mut self, location: &str) -> bool {
         self.connlib.retry_at = None;
         self.connlib.rest.over();
         let Some(link) = self.remote_link(location).cloned() else {
@@ -452,9 +453,9 @@ impl Player {
                 self.connlib.tries = 0;
                 self.connlib.retry_at = Some(Instant::now());
             }
-            if self.connlib.rest.left && self.connlib.connecting.is_none() {
-                let kept = self.state.connected_library.clone();
-                self.start_connecting(&kept); // Android 1.13: left by itself, and the app is opened again
+            let c = &self.connlib;
+            if c.connected.is_none() && c.connecting.is_none() && c.ready.is_none() && c.retry_at.is_none() {
+                self.connect_opened_again(); // Android 1.13: left by itself; 1.14: as chosen in the settings
             }
         }
         self.rest_tick(shown_again);
@@ -482,15 +483,7 @@ impl Player {
     pub fn connlib_tick(&mut self) {
         if !self.connlib.started {
             self.connlib.started = true;
-            let kept = self.state.connected_library.clone();
-            if !kept.is_empty() {
-                if self.remote_link(&kept).is_some() {
-                    self.start_connecting(&kept); // (not asked for just now: it waits for the music)
-                } else {
-                    self.state.connected_library.clear(); // the pairing was removed
-                    self.state_dirty = true;
-                }
-            }
+            self.connect_at_start();
         }
         while let Ok(msg) = self.connlib.rx.try_recv() {
             match msg {
@@ -630,6 +623,9 @@ impl Player {
         let own_home = remote::Home::of(&self.state);
         link.home.put_into(&mut self.state);
         self.state.connected_library = location.clone();
+        for l in &mut self.state.remote_links {
+            l.last = l.location == location; // Android 1.14
+        }
         self.show_connected_tracks(local.tracks);
         self.connected_home_follows();
         self.autolists.gen += 1;
@@ -1163,10 +1159,13 @@ impl Player {
             } else {
                 tr!("The library of {name} could not be used.", name = name).to_string()
             }
-        } else if c.rest.left {
+        } else if let Some(why) = c.rest.left {
             buttons.push((tr!("Connect"), Act::Connect(at)));
             // Android 1.13 (a tablet)
-            format!("{} {}", tr!("Disconnected from {name}.", name = name), tr!("No song played for 5 minutes."))
+            match why {
+                Left::Start => tr!("Not connected to {name}.", name = name).to_string(),
+                Left::Idle(_) => format!("{} {}", tr!("Disconnected from {name}.", name = name), why.text()),
+            }
         } else {
             return;
         };
@@ -1212,7 +1211,7 @@ impl Player {
     /// Whether the bar above the pages is shown.
     pub fn connected_bar_shown(&self) -> bool {
         let c = &self.connlib;
-        c.connected.is_some() || c.connecting().is_some() || c.ready.is_some() || c.waiting() || !c.error.is_empty() || c.rest.left
+        c.connected.is_some() || c.connecting().is_some() || c.ready.is_some() || c.waiting() || !c.error.is_empty() || c.rest.left.is_some()
     }
 
     /// The bar's panel (called by `ui()` before the page).

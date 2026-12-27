@@ -509,6 +509,8 @@ pub struct Link {
     /// Android 1.13: the song of that computer (its code) that was paused when a phone left its
     /// library by itself, and at which second
     pub paused: Option<(String, f64)>,
+    /// Android 1.14: its library was the last one used
+    pub last: bool,
 }
 
 /// Android 1.12: the part of a phone's state that is Home's (`PlayerState::home_pins` and
@@ -593,6 +595,7 @@ impl Link {
             .put_if("key", !self.key.is_empty(), || self.key.as_str().into())
             .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
             .put_if("home", self.home != Home::default(), || self.home.to_json())
+            .put_if("last", self.last, || Value::Bool(true))
             .put_if("paused", self.paused.is_some(), || {
                 let (song, at) = self.paused.clone().unwrap_or_default();
                 Obj::new().put("song", song).put("position", at).build()
@@ -603,7 +606,7 @@ impl Link {
     pub fn from_json(v: &Value) -> Option<Link> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let phone = v.get("phone").and_then(Value::as_bool).unwrap_or(false);
-        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile"), home: Home::from_json(v.get("home")), paused: paused_of(v.get("paused")) };
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile"), home: Home::from_json(v.get("home")), paused: paused_of(v.get("paused")), last: v.get("last").and_then(Value::as_bool).unwrap_or(false) };
         (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
     }
 }
@@ -1831,7 +1834,8 @@ mod tests {
         assert!(Link { home: Home::default(), ..link.clone() }.to_json().get("home").is_none());
         // Android 1.13: the song that was paused when the phone left the library by itself
         assert!(link.paused.is_none() && link.to_json().get("paused").is_none());
-        let link = Link { paused: Some(("0123456789abcdef".into(), 62.5)), ..link };
+        assert!(!link.last && link.to_json().get("last").is_none());
+        let link = Link { paused: Some(("0123456789abcdef".into(), 62.5)), last: true, ..link };
         assert_eq!(Link::from_json(&link.to_json()), Some(link.clone()));
         let odd = |v: &str| paused_of(json::parse(v).ok().as_ref());
         assert_eq!(odd(r#"{"song": "ab12", "position": -3}"#), Some(("ab12".into(), 0.0)));
