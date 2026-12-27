@@ -623,7 +623,13 @@ impl Node {
         self.inner.doors.lock().unwrap_or_else(|e| e.into_inner()).get(&id_of(key)?).cloned()
     }
 
-    /// How the computer with this key is reached now (None: no connection is open).
+    /// Whether a connection to the computer with this key is open, or just being made.
+    pub fn is_connected(&self, key: &str) -> bool {
+        self.door(key).is_some_and(|d| d.connection.try_lock().map_or(true, |c| c.is_some()))
+    }
+
+    /// How the computer with this key is reached now (None: no connection is open, or it is just
+    /// changing its way; [`Node::is_connected`] tells them apart).
     pub fn way(&self, key: &str) -> Option<Way> {
         let door = self.door(key)?;
         let connection = door.connection.try_lock().ok()?.as_ref().map(|(c, _)| c.clone())?;
