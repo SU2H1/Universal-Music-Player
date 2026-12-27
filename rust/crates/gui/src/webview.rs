@@ -137,6 +137,9 @@ pub fn said(from: &str, text: &str) -> Option<Said> {
 #[cfg(any(windows, target_os = "macos"))]
 pub use native::View;
 
+#[cfg(windows)]
+pub use start::Start;
+
 #[cfg(any(windows, target_os = "macos"))]
 mod native {
     use std::path::Path;
@@ -171,6 +174,16 @@ mod native {
     /// view the whole screen (WKWebView has a full screen of its own).
     #[cfg(windows)]
     const TELL_FULL: &str = "document.addEventListener('fullscreenchange', () => window.ipc.postMessage(document.fullscreenElement ? 'full' : 'unfull'));";
+
+    /// What WebView2 shows until the page is drawn: white by itself, a flash in the dark place of
+    /// a video.  A page of another site may count on white where it says no colour of its own.
+    #[cfg(windows)]
+    fn ground(show: &Show) -> (u8, u8, u8, u8) {
+        match show {
+            Show::Page(_) => (0, 0, 0, 255),
+            Show::Address(_) => (255, 255, 255, 255),
+        }
+    }
 
     fn rect(p: Place) -> Rect {
         Rect {
@@ -212,6 +225,7 @@ mod native {
                 use wry::WebViewBuilderExtWindows;
                 let page = page.clone();
                 builder
+                    .with_background_color(ground(show))
                     .with_https_scheme(true)
                     .with_custom_protocol("ump-video".into(), move |_, _| {
                         let html = page.lock().unwrap().clone().into_bytes();
@@ -239,6 +253,8 @@ mod native {
 
         /// Shows another page.
         pub fn show(&self, show: &Show) {
+            #[cfg(windows)]
+            let _ = self.view.set_background_color(ground(show));
             match show {
                 Show::Address(url) => {
                     let _ = self.view.load_url(url);
@@ -296,6 +312,112 @@ mod native {
         /// The keyboard goes back to the player.
         pub fn give_back_keyboard(&self) {
             let _ = self.view.focus_parent();
+        }
+    }
+}
+
+/// WebView2's own programs, started before the view is opened in the window.  `View::open()` waits
+/// for them in the window's thread: several seconds the first time, while the window stands still.
+/// So a view that nobody sees is opened first, in a thread of its own; with the programs running,
+/// the one in the window takes a moment.
+#[cfg(windows)]
+mod start {
+    use std::num::NonZeroIsize;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use windows::core::w;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging as win;
+    use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
+    use wry::{WebContext, WebViewBuilder};
+
+    /// The programs run at least as long as this is kept.
+    pub struct Start {
+        done: Arc<AtomicBool>,
+        _keep: Sender<()>,
+    }
+
+    impl Start {
+        /// Starts them for the views of `data` (`View::open()`), and calls `tell` once they run,
+        /// or did not start: then the view itself says why.
+        pub fn new(data: &Path, tell: Box<dyn FnOnce() + Send>) -> Start {
+            let done = Arc::new(AtomicBool::new(false));
+            let (keep, kept) = channel();
+            let (data, end) = (data.to_path_buf(), Told(done.clone(), Some(tell)));
+            let _ = std::thread::Builder::new().name("webview-start".into()).spawn(move || open(&data, end, &kept));
+            Start { done, _keep: keep }
+        }
+
+        /// The view in the window can be opened.
+        pub fn done(&self) -> bool {
+            self.done.load(Ordering::Acquire)
+        }
+    }
+
+    /// Says that it is done, however the thread ends.
+    struct Told(Arc<AtomicBool>, Option<Box<dyn FnOnce() + Send>>);
+
+    impl Drop for Told {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+            if let Some(tell) = self.1.take() {
+                tell();
+            }
+        }
+    }
+
+    fn open(data: &Path, end: Told, kept: &Receiver<()>) {
+        let Some(window) = Unseen::new() else { return };
+        let mut context = WebContext::new(Some(data.to_path_buf()));
+        // (WebView2 lets all views of a folder share its programs only when they ask for the same,
+        // and `with_autoplay()` is one of the things asked)
+        let view = WebViewBuilder::new_with_web_context(&mut context).with_visible(false).with_autoplay(true).build_as_child(&window);
+        drop(end);
+        while view.is_ok() && matches!(kept.recv_timeout(Duration::from_millis(15)), Err(RecvTimeoutError::Timeout)) {
+            pump();
+        }
+    }
+
+    /// Windows sends the thread's windows and WebView2's answers through its messages.
+    fn pump() {
+        let mut m = win::MSG::default();
+        // SAFETY: the message is a plain structure of this function, and only this thread's
+        // messages are taken
+        unsafe {
+            while win::PeekMessageW(&mut m, None, 0, 0, win::PM_REMOVE).as_bool() {
+                let _ = win::TranslateMessage(&m);
+                win::DispatchMessageW(&m);
+            }
+        }
+    }
+
+    /// A window that is never shown.
+    struct Unseen(HWND);
+
+    impl Unseen {
+        fn new() -> Option<Unseen> {
+            // SAFETY: a plain window of a class of the system's, without a parent or data of ours
+            let made = unsafe { win::CreateWindowExW(win::WINDOW_EX_STYLE(0), w!("STATIC"), None, win::WS_POPUP, 0, 0, 16, 16, None, None, None, None) };
+            made.ok().map(Unseen)
+        }
+    }
+
+    impl Drop for Unseen {
+        fn drop(&mut self) {
+            // SAFETY: made by this thread, and closed once
+            let _ = unsafe { win::DestroyWindow(self.0) };
+        }
+    }
+
+    impl HasWindowHandle for Unseen {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let hwnd = NonZeroIsize::new(self.0 .0 as isize).ok_or(HandleError::Unavailable)?;
+            // SAFETY: the window lives as long as `self`
+            Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(hwnd))) })
         }
     }
 }
