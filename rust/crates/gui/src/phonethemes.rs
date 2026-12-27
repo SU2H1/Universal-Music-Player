@@ -28,6 +28,7 @@ use crate::pages::elided;
 use crate::phonealbum::HeroMenu;
 use crate::phonemain::liked_jacket;
 use crate::player::{plural, Page, Player};
+use crate::songslike::QUEUE;
 
 /// Between cards, tiles and columns.
 const GAP: f32 = 10.0;
@@ -62,7 +63,7 @@ enum Item {
 }
 
 /// A row of Home: its name (for tests and egui), its title, where See more goes, what is in it
-/// and the queue its songs play as.
+/// and the queue its songs play as (`songslike::QUEUE`: the one tapped, then songs like it).
 struct Row<'a> {
     id: &'static str,
     title: &'a str,
@@ -133,7 +134,7 @@ impl Player {
             self.item_grid(ui, pal, "short", &shortcuts);
             for row in [
                 Row { id: "mixes", title: tr!("Made for You"), more: Some(Page::ForYou), items: mixes, queue: "" },
-                Row { id: "played", title: tr!("Recently Played"), more: Some(Page::RecentlyPlayed), items: played, queue: "Recently Played" },
+                Row { id: "played", title: tr!("Recently Played"), more: Some(Page::RecentlyPlayed), items: played, queue: QUEUE },
                 Row { id: "added", title: tr!("Recently Added"), more: Some(Page::Recent), items: recent, queue: "" },
                 Row { id: "forgotten", title: tr!("Forgotten Favourites"), more: None, items: forgotten, queue: "Forgotten Favourites" },
             ] {
@@ -453,7 +454,7 @@ impl Player {
             self.song_columns(
                 ui,
                 pal,
-                &Row { id: "played", title: tr!("Recently Played"), more: Some(Page::RecentlyPlayed), items: played, queue: "Recently Played" },
+                &Row { id: "played", title: tr!("Recently Played"), more: Some(Page::RecentlyPlayed), items: played, queue: QUEUE },
             );
             self.card_row(ui, pal, &Row { id: "mixes", title: tr!("Made for You"), more: Some(Page::ForYou), items: mixes, queue: "" }, CARD_SKINHEAD);
             self.card_row(ui, pal, &Row { id: "added", title: tr!("Recently Added"), more: Some(Page::Recent), items: recent, queue: "" }, CARD_SKINHEAD);
@@ -589,7 +590,8 @@ impl Player {
         self.phone_card_popup(resp, pal, menu);
     }
 
-    /// A tap on an item: its page, or for a song the songs of `items` from it as `queue`.
+    /// A tap on an item: its page, or for a song the songs of `items` from it as `queue` (`QUEUE`:
+    /// songs like it).
     fn open_item(&mut self, item: &Item, items: &[Item], queue: &str) {
         let page = match item {
             Item::Liked => Page::Liked,
@@ -598,7 +600,11 @@ impl Player {
             Item::Album(a) => Page::Album(self.lib.albums[*a].key.clone()),
             Item::Artist(name) => Page::Group("artists", name.clone()),
             Item::Song(path) => {
-                self.play_list(songs_of(items), Some(path), queue);
+                if queue == QUEUE {
+                    self.play_songs_like(path); // Android 1.15, as Home's 3 × 3 jackets
+                } else {
+                    self.play_list(songs_of(items), Some(path), queue);
+                }
                 return;
             }
         };

@@ -346,13 +346,23 @@ pub struct Weigher {
 
 impl Weigher {
     pub fn weight(&self, path: &str) -> f64 {
-        let taste = (self.taste.get(path).copied().unwrap_or(0.0) / TASTE_FULL).clamp(-1.0, 1.0);
-        let fit = self.traits.of(path).map_or(0.0, |t| self.session.parts(t).iter().zip(&self.strengths.session).map(|(x, s)| x * s).sum());
-        let fresh = self.last_played.get(path).map_or(0.0, |at| 0.5f64.powf((self.now - at).max(0.0) / 86400.0 / FRESH_DAYS));
-        (TASTE * taste + SESSION * fit - FRESH * fresh).exp2()
+        (self.leaning(path) + SESSION * self.fit(path)).exp2()
     }
 
-    fn artist(&self, path: &str) -> Option<u32> {
+    /// What the user thinks of a song, less how recently it was played: the weight's power of
+    /// two without the sitting.
+    pub(crate) fn leaning(&self, path: &str) -> f64 {
+        let taste = (self.taste.get(path).copied().unwrap_or(0.0) / TASTE_FULL).clamp(-1.0, 1.0);
+        let fresh = self.last_played.get(path).map_or(0.0, |at| 0.5f64.powf((self.now - at).max(0.0) / 86400.0 / FRESH_DAYS));
+        TASTE * taste - FRESH * fresh
+    }
+
+    /// How well a song fits the session by what it is made of.
+    pub(crate) fn fit(&self, path: &str) -> f64 {
+        self.traits.of(path).map_or(0.0, |t| self.session.parts(t).iter().zip(&self.strengths.session).map(|(x, s)| x * s).sum())
+    }
+
+    pub(crate) fn artist(&self, path: &str) -> Option<u32> {
         self.traits.of(path).and_then(|t| t.artists.first().copied())
     }
 
@@ -362,10 +372,7 @@ impl Weigher {
 
     /// `path`'s place in the draw `seed`: the smallest comes first.
     fn place(&self, seed: u64, path: &str) -> f64 {
-        // FNV-1a of the path, stirred with the draw's seed
-        let hash = path.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
-        let u = ((SplitMix64::new(seed ^ hash).next() >> 12) as f64 + 0.5) / (1u64 << 52) as f64;
-        -u.ln() / self.weight(path)
+        luck(seed, path) / self.weight(path)
     }
 
     /// The order of `songs` in the draw `seed`, after the songs `before` (oldest first).
@@ -403,12 +410,21 @@ impl Weigher {
     }
 }
 
+/// `path`'s luck in the draw `seed`: divided by its weight it is its place, and a song with twice
+/// the weight is twice as likely to come first.
+pub(crate) fn luck(seed: u64, path: &str) -> f64 {
+    // FNV-1a of the path, stirred with the draw's seed
+    let hash = path.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
+    let u = ((SplitMix64::new(seed ^ hash).next() >> 12) as f64 + 0.5) / (1u64 << 52) as f64;
+    -u.ln()
+}
+
 /// `keys` (a song's artist; None: no limit) taken in an order in which equal ones are apart and
 /// which otherwise stays as it is: indexes into `keys`.  After a song its artist waits for
 /// up to `SPREAD` others, fewer when the artist has many of the songs left (half of an even
 /// share), and an artist with half of the songs left goes at once, or they would meet at the
 /// end.  `before`: the keys of the songs played before, oldest first.
-fn spread(keys: &[Option<u32>], before: &[Option<u32>]) -> Vec<usize> {
+pub(crate) fn spread(keys: &[Option<u32>], before: &[Option<u32>]) -> Vec<usize> {
     // songs without a key are groups of their own
     let mut of: HashMap<u32, usize> = HashMap::new();
     let mut groups: Vec<VecDeque<usize>> = vec![];

@@ -4155,6 +4155,14 @@ which turned out to be what makes it fast enough on their residence's network.
   two of one album too, and stand for their album. Songs without an album are not one album together. Remove from Home
   takes the album off until one of its songs is played again, since another song of it has the same jacket. The rows of
   the Ethical and Skin Head layouts that show the same songs follow it; the Recently Played page keeps every song.
+- **A tap in Home's grid plays songs like the one tapped** (Android 1.15, "When pressing 3x3, it should not only play songs
+  on 3x3, it should play songs based on what user clicked on 3x3, like a sudo playlist if you will, curated when pressed"):
+  the song, then 50 of the whole library that go with it, chosen at the tap and different each time. It is a queue and not
+  a playlist: nothing is saved, and Up Next shows it. What goes with a song is what shuffle knows (2.39, 2.40), with that
+  song alone as the sitting, and how songs sound. Shuffle's "All songs in the library" would play something else, so it
+  gives way to "Songs in this list"; the kinds that are about the song (genre, artist, album) stay. The songs played last
+  on the other layouts' Home follow it. Lists stay lists: the Recently Played page, My Library's Recently Played Songs and
+  Forgotten Favourites play from the song tapped, as before. The desktop has no such grid.
 - **The mood of a PC's song when the PC is older** (Android 1.12.1, "Meta data view via smartphone displays mood not
   analysed yet"): a PC older than 2.58 does not tell its moods, so the phone cannot know whether a song was analysed. It
   names the version the PC needs and does not say that the song was not analysed.

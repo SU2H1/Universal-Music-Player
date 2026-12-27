@@ -1078,7 +1078,7 @@ struct OwnExamples<'a> {
 
 /// How alike two songs sound (`moodnet::sound()`): 1 for the same sound, about 0 for songs
 /// with nothing in common, below 0 for opposite ones.
-fn alike(a: &[i8], b: &[i8]) -> f64 {
+pub(crate) fn alike(a: &[i8], b: &[i8]) -> f64 {
     a.iter().zip(b).map(|(a, b)| *a as i32 * *b as i32).sum::<i32>() as f64 / (127.0 * 127.0)
 }
 

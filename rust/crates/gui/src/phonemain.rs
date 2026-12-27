@@ -25,6 +25,7 @@ use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::pages::elided;
 use crate::player::{Page, Player};
+use crate::songslike::QUEUE;
 
 /// The Mainstream layout's tabs on a phone, left to right (the user's order). Create opens a
 /// pop-out card, not a page.
@@ -259,7 +260,7 @@ impl Player {
                     if !recent.is_empty() {
                         section(ui, pal, tr!("Recent Songs"));
                         let shown: Vec<String> = recent.iter().take(RECENT_ROWS).cloned().collect();
-                        self.main_song_rows(ui, pal, &shown, "Recent Songs");
+                        self.main_song_rows(ui, pal, &shown, QUEUE);
                     }
                     if !artists.is_empty() {
                         section(ui, pal, tr!("Recent Artists"));
@@ -583,7 +584,8 @@ impl Player {
     }
 
     /// Songs as rows: the cover, the title (in the accent colour while it plays) over the
-    /// artist, and ⋮ with the song's menu; a tap plays the rows from that song.
+    /// artist, and ⋮ with the song's menu; a tap plays the rows from that song as the queue `name`
+    /// (Home's, `songslike::QUEUE`: that song and songs like it, as Home's 3 × 3 jackets).
     fn main_song_rows(&mut self, ui: &mut Ui, pal: &Palette, songs: &[String], name: &str) {
         let width = ui.available_width();
         let now = self.now.as_ref().map(|n| n.path.clone());
@@ -615,7 +617,11 @@ impl Player {
             }
         }
         if let Some(path) = play {
-            self.play_list(songs.to_vec(), Some(&path), name);
+            if name == QUEUE {
+                self.play_songs_like(&path);
+            } else {
+                self.play_list(songs.to_vec(), Some(&path), name);
+            }
         }
     }
 
