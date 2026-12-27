@@ -438,11 +438,11 @@ fn touch_scrolls_the_phone_pages_9() {
     let grid = |p: &Player| p.phone.home.iter().filter(|(k, _)| k.starts_with("album:") || k.starts_with("song:")).map(|(k, _)| k.clone()).collect::<Vec<_>>();
     let tile = |p: &Player, item: &str| p.phone.home.iter().find(|(k, _)| k == item).unwrap().1.center();
     assert_eq!(grid(&p), [7, 6, 5, 4, 3, 2, 1, 0].map(|i| key(&p, i)).to_vec(), "the songs played last, newest first");
-    // a tap on one plays the grid's songs from it
+    // a tap on one plays it, and songs like it (Android 1.15, `songslike115.rs`)
     let at = tile(&p, &key(&p, 5));
     tap(&ctx, &mut p, at);
     assert_eq!(now(&p), Some(songs[5].clone()), "a tap plays the song");
-    assert_eq!(p.queue_name, "Recently Played");
+    assert!(p.queue_name.starts_with(crate::songslike::QUEUE), "{}", p.queue_name);
     if p.is_playing() {
         p.toggle_play();
     }

@@ -162,6 +162,9 @@ pub fn shown_queue_name(name: &str) -> String {
     if let Some(q) = name.strip_prefix("Search: ") {
         return tr!("Search: {query}", query = q);
     }
+    if let Some(title) = name.strip_prefix(crate::songslike::QUEUE) {
+        return tr!("Songs like {title}", title = title); // Android 1.15
+    }
     tr_name(name).to_string()
 }
 
@@ -1075,7 +1078,7 @@ pub struct Player {
     pub card_plays: Option<((u64, String), Arc<HashMap<String, i64>>)>,
     /// renaming a genre, composer or year, or merging genres (one at a time)
     pub tag_job: Option<crate::editinfo::RenameJob>,
-    seed: u64,
+    pub(crate) seed: u64,
     // 2.0 additions
     pub custom_themes: Vec<realhires::themes::Theme>,
     /// the themes of the files in the themes folder (read again every 2 s on the Settings page)

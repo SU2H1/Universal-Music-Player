@@ -1426,6 +1426,7 @@
   "No song played for 1 hour.": "1時間、曲が再生されませんでした。",
   "Disconnected.": "切断済み。",
   "Not connected to {name}.": "{name}に接続されていません。",
+  "Songs like {title}": "「{title}」に似た曲",
   "# (track number)": "#（トラック番号）",
   ", ": "、",
   "1 album artist": "アルバムアーティスト1組",

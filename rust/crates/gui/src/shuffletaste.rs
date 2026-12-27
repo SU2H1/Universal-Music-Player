@@ -122,13 +122,26 @@ impl Player {
     /// now, and what (`taste::reaction()`'s -1..1): started the shuffle from it, liked it, ...
     pub(crate) fn weigher(&mut self, said: Option<(&str, f64)>) -> Arc<Weigher> {
         let now = crate::foryou::now();
-        self.ranks(now);
         let plays = self.all_plays(now - SITTING_SECONDS);
         let mut heard: Vec<(String, f64)> = taste::sitting(&plays, now)
             .iter()
             .map(|p| (p.path.clone(), taste::reaction(p, self.state.is_liked(&p.path), self.state.is_disliked(&p.path))))
             .collect();
         heard.extend(said.map(|(p, r)| (p.to_string(), r)));
+        self.weigher_after(now, &plays, &heard)
+    }
+
+    /// Android 1.15: what goes with one song, whatever was heard before it (`songslike.rs`).
+    pub(crate) fn weigher_of(&mut self, song: &str) -> Arc<Weigher> {
+        let now = crate::foryou::now();
+        let plays = self.all_plays(now - SITTING_SECONDS);
+        self.weigher_after(now, &plays, &[(song.to_string(), 1.0)])
+    }
+
+    /// `heard`: the songs that say what fits now; `plays`: the last hours' (the ranks may be
+    /// older than some of them).
+    fn weigher_after(&mut self, now: f64, plays: &[Play], heard: &[(String, f64)]) -> Arc<Weigher> {
+        self.ranks(now);
         let r = self.shuffle_ranks.as_ref().unwrap();
         // the songs played since the ranks were made
         let mut last_played = r.last_played.clone();
@@ -140,7 +153,7 @@ impl Player {
             traits: r.traits.clone(),
             taste: r.taste.clone(),
             last_played,
-            session: Session::new(&r.traits, &r.together, &heard),
+            session: Session::new(&r.traits, &r.together, heard),
             strengths: r.strengths.clone(),
             now,
         })

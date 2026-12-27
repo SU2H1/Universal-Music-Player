@@ -5,7 +5,7 @@
 //!
 //! Home is the first of a phone's tabs unless the user chose others (`layout::PHONE_TABS`,
 //! Settings → Appearance).  It shows the songs played last as a 3 × 3 grid of jackets (a tap
-//! plays them from that song; Android 1.3.0, the user's report of 2026-12-15: "Recently played
+//! plays that song and songs like it, `songslike.rs`; Android 1.3.0, the user's report of 2026-12-15: "Recently played
 //! are all albums instead of songs"), the mixes made for you, then Your Stats of the year; ☰ beside its title
 //! opens the side drawer with the Library page's entries and what only the sidebar has
 //! (`phone_more_rows()`), so that no page is out of reach when Library and More are not tabs.  The profile picture stands at the top right of every
@@ -308,8 +308,8 @@ impl Player {
         }
     }
     /// Home's jackets: pages of 3 × 3 side by side, a sideways swipe turns the page, dots under
-    /// them say which; a tap on a song plays the grid's songs from it (a pinned album opens),
-    /// holding one opens its sheet.
+    /// them say which; a tap on a song plays it and songs that go with it (Android 1.15,
+    /// `songslike.rs`; a pinned album opens), holding one opens its sheet.
     fn home_jackets(&mut self, ui: &mut Ui, pal: &Palette, played: &[HomeTile], width: f32) {
         let side = ((width - 2.0 * GAP) / 3.0).floor();
         let rows = played.len().min(9).div_ceil(3) as f32;
@@ -369,10 +369,7 @@ impl Player {
             }
         }
         match open {
-            Some(HomeTile { song: Some(path), .. }) => {
-                let songs: Vec<String> = played.iter().filter_map(|t| t.song.clone()).collect();
-                self.play_list(songs, Some(&path), "Recently Played");
-            }
+            Some(HomeTile { song: Some(path), .. }) => self.play_songs_like(&path),
             Some(HomeTile { album: Some(a), .. }) => {
                 let key = self.lib.albums[a].key.clone();
                 self.go(Page::Album(key));

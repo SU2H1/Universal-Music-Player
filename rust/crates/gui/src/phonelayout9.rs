@@ -1291,7 +1291,7 @@ fn the_mainstream_layout_9() {
     assert!(row(&p, &c).is_none(), "Audiobooks shows only them");
     let at = main(&p, "chip:all").center();
     tap(&ctx, &mut p, at);
-    // a tap on a song plays the list from it
+    // a tap on a song plays it (and songs like it)
     let at = main(&p, &format!("song:{c}")).center();
     tap(&ctx, &mut p, at);
     assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(c.clone()));
@@ -2041,7 +2041,7 @@ fn the_ethical_layout_16() {
         assert!(av.x < 60.0 && av.y < 80.0, "the profile picture on {page:?}: {av:?}");
         assert_eq!(past_the_edges(&ctx, &mut p), Vec::<String>::new(), "{page:?}");
     }
-    // a shortcut and a heading open their pages; a song of a row plays the row from it
+    // a shortcut and a heading open their pages; a song played last plays, with songs like it
     let at = home_at(&p, "short/liked").center();
     tap(&ctx, &mut p, at);
     assert_eq!(p.page, Page::Liked);
@@ -2055,7 +2055,7 @@ fn the_ethical_layout_16() {
     let at = home_at(&p, &format!("played/song:{}", songs[11])).center();
     tap(&ctx, &mut p, at);
     assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(songs[11].clone()));
-    assert_eq!(p.queue_name, "Recently Played");
+    assert!(p.queue_name.starts_with(crate::songslike::QUEUE), "{}", p.queue_name);
     if p.is_playing() {
         p.toggle_play();
     }

@@ -309,6 +309,9 @@ mod rgscanwin;
 mod tagtools;
 mod transitions; // 2.42: going over to another song at a chosen second, crossfade
 mod taskbar;
+mod songslike; // Android 1.15.0: a song of Home and the songs that go with it
+#[cfg(test)]
+mod songslike115; // ... the tests
 mod shuffletaste; // 2.39: what shuffle knows about the listener
 #[cfg(test)]
 mod learn240;
