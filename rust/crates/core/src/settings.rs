@@ -44,10 +44,20 @@ pub const DOWNLOAD_CHOICES: [&str; 3] = ["On Wi-Fi and mobile data", "On Wi-Fi o
 /// user's ask of 2026-12-16: "Make jacket with gyro dynamic or allow user to choose how reactive
 /// it is"); Lively is the default, Gentle is Android 1.3.0's movement.
 pub const TILT_CHOICES: [&str; 3] = ["Gentle", "Lively", "Strong"];
+/// When a phone connects to its computer's library by itself (Android 1.14, the user's ask of
+/// 2026-12-27: "Add options to auto connect to desktop"); the second is what it did before.
+pub const CONNECT_CHOICES: [&str; 3] = ["Every time the app opens", "Unless I disconnected", "Only when I tap Connect"];
+/// After how long without a song a phone leaves that library by itself (the user's asks of
+/// 2026-12-26 and 27: "After 5 minutes of not playing a song disconnect automatically", "disconnect
+/// after X minute or never"), and the minutes of each (`Settings::disconnect_minutes()`).
+pub const DISCONNECT_CHOICES: [&str; 8] =
+    ["After 1 minute", "After 3 minutes", "After 5 minutes", "After 10 minutes", "After 15 minutes", "After 30 minutes", "After 1 hour", "Never"];
+const DISCONNECT_MINUTES: [u64; 7] = [1, 3, 5, 10, 15, 30, 60];
 /// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
 /// cover moving as the phone tilts (and how strongly, 1.4.0); 2.43: receiving songs from a computer;
-/// Android 1.11: smaller songs from it on mobile data; 1.13: leaving its library by itself.
-pub const PHONE_ONLY: [&str; 6] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs", "save_mobile_data", "idle_disconnect"];
+/// Android 1.11: smaller songs from it on mobile data; 1.13: leaving its library by itself; 1.14:
+/// connecting to it by itself.
+pub const PHONE_ONLY: [&str; 7] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs", "save_mobile_data", "connect_when", "disconnect_after"];
 /// Settings the Android app does not show: Discord's own app on the same computer is asked.
 pub const COMPUTER_ONLY: [&str; 1] = ["discord_status"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
@@ -684,12 +694,18 @@ settings! {
            the computer makes of them (Opus, 256 kbps: about 115 MB an hour, where lossless songs take 300 MB to more \
            than 1 GB). On Wi-Fi they come as they are, and songs you download always do. Songs in a lossy format \
            are sent as they are. The computer needs version 2.58.0 or newer."), Bool, None, None, NUMS;
-    // Android 1.13 (the user's asks of 2026-12-26 and 27: disconnect by itself, and an option)
-    idle_disconnect: bool = true, "Network", "Disconnect when no song plays",
-        s("While this phone uses your computer's library and no song has played for 5 minutes, it disconnects, as \
-           with Disconnect. It connects again when you open the app, with the paused song where you left it. It stays \
-           connected while you use the app, while songs are being downloaded from the computer, and while the computer \
-           plays them. Turned off, only Disconnect goes back to this phone's library."), Bool, None, None, NUMS;
+    // Android 1.14 (the user's asks of 2026-12-27): when it connects, and disconnects, by itself
+    connect_when: String = s(CONNECT_CHOICES[1]), "Network", "Connect to your computer automatically",
+        s("When this phone connects to your computer's library by itself. Every time the app opens: also after you \
+           pressed Disconnect. Unless I disconnected: until you press Disconnect or choose this phone's library. Only \
+           when I tap Connect: the app opens with this phone's own library, and Connect is at the top. With several \
+           computers it is the one you used last. While music plays on this phone, the computer's library waits until \
+           it stops."), Choice, None, None, &CONNECT_CHOICES;
+    disconnect_after: String = s(DISCONNECT_CHOICES[2]), "Network", "Disconnect when no song plays",
+        s("How long no song has played when this phone leaves your computer's library by itself, as with Disconnect. \
+           It connects again as chosen above, with the paused song where you left it. It stays connected while you use \
+           the app, while songs are being downloaded from the computer, and while the computer plays them. Never: \
+           only Disconnect goes back to this phone's library."), Choice, None, None, &DISCONNECT_CHOICES;
 
     // ---- Log (APK 1.2) ---------------------------------------------------------
     debug_log: bool = false, "Log", "Debug mode",
@@ -833,6 +849,10 @@ impl Settings {
         {
             set(&mut items, "fix_output", "Replace the file".into());
         }
+        // Android 1.13.0 had a switch in place of the minutes
+        if get(&items, "idle_disconnect").and_then(|v| v.as_bool()) == Some(false) && get(&items, "disconnect_after").is_none() {
+            set(&mut items, "disconnect_after", DISCONNECT_CHOICES[7].into());
+        }
         for f in Self::field_info() {
             if let Some(v) = get(&items, f.name) {
                 if let Some(x) = coerce(&f, &v) {
@@ -841,6 +861,11 @@ impl Settings {
             }
         }
         s
+    }
+
+    /// After how many minutes without a song a phone leaves its computer's library (None: never).
+    pub fn disconnect_minutes(&self) -> Option<u64> {
+        DISCONNECT_CHOICES.iter().position(|c| *c == self.disconnect_after).and_then(|i| DISCONNECT_MINUTES.get(i).copied())
     }
 
     /// Set one field from text (CLI `--set name=value`).
@@ -951,6 +976,25 @@ mod tests {
         assert_eq!(Settings::from_json(&v).fix_output, "Replace the file");
         let v = json::parse(r#"{"fix_output": "Saving a copy next to it", "_version": 160}"#).unwrap();
         assert_eq!(Settings::from_json(&v).fix_output, "Saving a copy next to it");
+    }
+
+    /// Android 1.14: the minutes without a song, or Never, in place of 1.13.0's switch.
+    #[test]
+    fn a_phone_leaves_a_library_after_the_chosen_minutes_or_never() {
+        let mut s = Settings::default();
+        assert_eq!((s.connect_when.as_str(), s.disconnect_minutes()), ("Unless I disconnected", Some(5)), "as before");
+        let minutes: Vec<Option<u64>> = DISCONNECT_CHOICES
+            .iter()
+            .map(|c| {
+                s.set_value("disconnect_after", c).unwrap();
+                s.disconnect_minutes()
+            })
+            .collect();
+        assert_eq!(minutes, [Some(1), Some(3), Some(5), Some(10), Some(15), Some(30), Some(60), None]);
+        let read = |t: &str| Settings::from_json(&json::parse(t).unwrap()).disconnect_after;
+        assert_eq!(read(r#"{"idle_disconnect": false}"#), "Never", "it was switched off in 1.13.0");
+        assert_eq!(read(r#"{"idle_disconnect": true}"#), "After 5 minutes");
+        assert_eq!(read(r#"{"idle_disconnect": false, "disconnect_after": "After 1 hour"}"#), "After 1 hour");
     }
 
     #[test]
