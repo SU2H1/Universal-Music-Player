@@ -593,6 +593,61 @@ fn a_hidden_album_looks_the_artist_up_again_242() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// 2.61: two artists with the same name are looked up each by their own albums, under the name in
+/// the tags, and keep what was found apart; a photo the user chose goes with a new name.
+#[test]
+fn two_artists_with_one_name_are_looked_up_apart_261() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo261-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs =
+        [("Headlights", "The Example Band", "Night Drive", "2024"), ("Stray", "The Example Band", "Unknown Roads", "1998")];
+    let mut p = player(&ctx, &tmp, &songs, "");
+    let roads = album_key(&p, "Unknown Roads");
+    let (first, other) = ("The Example Band", "The Example Band (2)");
+    let key = |name: &str| realhires::webinfo::artist_key(name, &["en"]);
+    p.go(Page::Group("artists", first.into()));
+    run_until(&ctx, &mut p, "the artist", |p| p.webinfo.artists.contains_key(&key(first)));
+    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle());
+
+    let before = fake.seen.lock().unwrap().len();
+    p.same_name_given(first, &roads, other).unwrap();
+    assert_ne!(key(first), key(other));
+    p.go(Page::Group("artists", other.into()));
+    run_until(&ctx, &mut p, "the other artist", |p| p.webinfo.artists.contains_key(&key(other)));
+    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle());
+    let asked: Vec<String> = fake.seen.lock().unwrap()[before..].iter().map(|(p, _)| p.clone()).collect();
+    assert!(!asked.iter().any(|q| q.contains("(2)") || q.contains("%282%29")), "the app's own name is not sent: {asked:?}");
+    let song = asked.iter().find(|q| q.starts_with("/ws/2/recording?")).unwrap_or_else(|| panic!("their song: {asked:?}"));
+    assert!(song.contains("stray") && !song.contains("headlights"), "{song}");
+    assert!(!asked.iter().any(|q| q.starts_with("/ws/2/artist?")), "the name alone would find the first one: {asked:?}");
+
+    // the other one is not found, and the first one's description is not theirs
+    let t = settle(&ctx, &mut p, 5).0;
+    assert!(!has(&t, "The Example Band is an English band"));
+    p.go(Page::Group("artists", first.into()));
+    run_until(&ctx, &mut p, "the first artist", |p| p.webinfo.artists.contains_key(&key(first)));
+    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle());
+    assert!(has(&settle(&ctx, &mut p, 5).0, "The Example Band is an English band"));
+
+    // a photo chosen for the other one is theirs alone, also under a new name
+    let photo = p.chosen_photo_path(other);
+    assert_ne!(photo, p.chosen_photo_path(first));
+    std::fs::create_dir_all(photo.parent().unwrap()).unwrap();
+    std::fs::write(&photo, picture(80, 80, [10, 200, 30])).unwrap();
+    p.retag_group("artists", &[other.into()], "The Old Example Band", false).unwrap();
+    let moved = p.chosen_photo_path("The Old Example Band");
+    assert!(moved.is_file() && !photo.exists());
+    drop(p);
+    realhires::samename::use_names(&[]);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn looked_up_in_the_background_233() {
     use crate::jobs::JobKind;

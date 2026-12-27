@@ -132,7 +132,7 @@ impl Traits {
             if !first.is_empty() {
                 artists.push(t.id(0, first));
             }
-            for a in artist_pieces(&s.artist) {
+            for a in crate::samename::page_names(artist_pieces(&s.artist), s) {
                 let i = t.id(0, casefold(&a));
                 if !artists.contains(&i) {
                     artists.push(i);

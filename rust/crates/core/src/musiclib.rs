@@ -13,6 +13,7 @@ use crate::paths::{abspath, file_name, parent};
 use crate::playqueue::{number, Song};
 use crate::probe::{probe, tag, AudioInfo};
 use crate::pyunicode::casefold;
+use crate::samename;
 use crate::settings::Settings;
 
 pub const LIBRARY_ENV: &str = "REALHIRES_LIBRARY";
@@ -1647,7 +1648,8 @@ fn group_by_many(tracks: &[Track], names_of: impl Fn(&Track) -> Vec<String>) -> 
     groups
 }
 
-/// Per performing artist: each artist of the track's artist field (`split_artists()`).
+/// Per performing artist: each artist of the track's artist field (`split_artists()`), two
+/// with the same name apart (2.61, `samename.rs`; album artists and composers too).
 pub fn artists(tracks: &[Track]) -> Vec<Group> {
     let known = known_artists(tracks);
     let mut cache: HashMap<String, Vec<String>> = HashMap::new();
@@ -1660,7 +1662,7 @@ pub fn artists(tracks: &[Track]) -> Vec<Group> {
             })
             .clone()
     };
-    let lists: Vec<Vec<String>> = tracks.iter().map(|t| names(t.display_artist())).collect();
+    let lists: Vec<Vec<String>> = tracks.iter().map(|t| samename::page_names(names(t.display_artist()), t)).collect();
     let by_path: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
     group_by_many(tracks, |t| lists[by_path[t.path.as_str()]].clone())
 }
@@ -1674,13 +1676,14 @@ pub fn album_artists(tracks: &[Track]) -> Vec<Group> {
         .map(|t| {
             let a = crate::pyunicode::strip(&t.album_artist);
             let field = if a.is_empty() { t.display_artist() } else { a.to_string() };
-            cache
+            let names = cache
                 .entry(field.clone())
                 .or_insert_with(|| {
                     let v = split_artists(&field, &known);
                     if v.is_empty() { vec![field] } else { v }
                 })
-                .clone()
+                .clone();
+            samename::page_names(names, t)
         })
         .collect();
     let by_path: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
@@ -1713,13 +1716,14 @@ pub fn composers(tracks: &[Track]) -> Vec<Group> {
             if c.is_empty() {
                 return vec!["Unknown Composer".to_string()];
             }
-            cache
+            let names = cache
                 .entry(c.to_string())
                 .or_insert_with(|| {
                     let v = split_artists(c, &known);
                     if v.is_empty() { vec![c.to_string()] } else { v }
                 })
-                .clone()
+                .clone();
+            samename::page_names(names, t)
         })
         .collect();
     let by_path: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();

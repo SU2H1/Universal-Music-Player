@@ -294,7 +294,7 @@ pub(crate) fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 /// its room), as the Python app's `artist_line()`.
 pub fn artist_line(ui: &Ui, font: FontId, color: Color32, artists: &[String], album: &str, album_link: bool, width: f32) -> Vec<(Arc<Galley>, Option<Link>)> {
     // "Unknown Artist" / "Unknown Album" are shown in the language in use; the links keep the names
-    let shown_names: Vec<String> = artists.iter().map(|a| tr_name(a).to_string()).collect();
+    let shown_names: Vec<String> = artists.iter().map(|a| crate::samenames::shown_name(a)).collect();
     let album = tr_name(album);
     let sep = " — ";
     let galley = |t: &str| ui.ctx().fonts_mut(|f| f.layout_no_wrap(t.to_string(), font.clone(), color));
@@ -321,7 +321,7 @@ pub fn artist_line(ui: &Ui, font: FontId, color: Color32, artists: &[String], al
 /// "Artist, Artist" in pieces, each artist its own link and the commas plain, cut with "…"
 /// to fit `a_room` (the artist part of `artist_line()`; 2.6, 1b: also the jacket's back).
 pub fn artist_pieces(ui: &Ui, font: FontId, color: Color32, artists: &[String], a_room: f32) -> Vec<(Arc<Galley>, Option<Link>)> {
-    let shown_names: Vec<String> = artists.iter().map(|a| tr_name(a).to_string()).collect();
+    let shown_names: Vec<String> = artists.iter().map(|a| crate::samenames::shown_name(a)).collect();
     let galley = |t: &str| ui.ctx().fonts_mut(|f| f.layout_no_wrap(t.to_string(), font.clone(), color));
     // a name with no room left is dropped with its ", ", and the name before it ends with "…"
     // ("June Harbor… — Album", never "June Harbor,  — Album"), as in the Python app
@@ -877,6 +877,7 @@ impl Player {
             ui.close();
         }
         self.hide_album_entry(ui, album); // 2.42
+        self.same_name_entries(ui, album); // 2.61
         if self.menu_elsewhere(ui) {
             return; // 2.16
         }
@@ -1065,10 +1066,7 @@ impl Player {
                 ui.add_space(if about.is_some() { 10.0 } else { 70.0 });
                 ui.label(RichText::new(tr_name(&a.title)).font(look::title(26.0)).color(pal.text));
                 // each artist of the field its own link to its page
-                let names = {
-                    let v = musiclib::split_artists(&a.artist, &self.lib.known);
-                    if v.is_empty() { vec![a.artist.clone()] } else { v }
-                };
+                let names = self.lib.artists_of_album(&a);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for (i, n) in names.iter().enumerate() {
@@ -1076,7 +1074,7 @@ impl Player {
                             ui.label(RichText::new(", ").font(look::title(18.0)).color(pal.secondary));
                         }
                         // "Unknown Artist" (an album without one) is shown translated
-                        let r = ui.add(egui::Label::new(RichText::new(tr_name(n)).font(look::title(18.0)).color(pal.accent)).sense(Sense::click()));
+                        let r = ui.add(egui::Label::new(RichText::new(crate::samenames::shown_name(n)).font(look::title(18.0)).color(pal.accent)).sense(Sense::click()));
                         let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
                         if r.hovered() {
                             ui.painter().line_segment([r.rect.left_bottom(), r.rect.right_bottom()], Stroke::new(1.0, pal.accent));
@@ -1328,9 +1326,9 @@ impl Player {
                 }
                 let mut out = vec![];
                 let mut at = 0;
-                for n in self.lib.artists_of(t) {
+                for (n, page) in self.lib.artist_pages_of(t) {
                     if let Some(i) = v[at..].find(n.as_str()) {
-                        out.push((at + i, at + i + n.len(), CellLink::Artist(n.clone())));
+                        out.push((at + i, at + i + n.len(), CellLink::Artist(page)));
                         at += i + n.len();
                     }
                 }
@@ -2989,6 +2987,7 @@ impl Player {
         let (comment, verdict) = self.details_extra(&track.path);
         let n_album = self.lib.album_of(&track.path).map(|a| a.tracks.len()).unwrap_or(0);
         let artists = if track.artist.is_empty() { vec![] } else { musiclib::split_artists(&track.artist, &self.lib.known) };
+        let pages = realhires::samename::page_names(artists.clone(), track); // 2.61
         let mut rows = song_details(track, n_album, &comment, verdict.as_ref(), &artists);
         rows.extend(crate::moodpages::detail_rows(self.moods.map.get(&track.path))); // 2.4: the estimated mood, tempo and key
         let genres = self.lib.genre_parts(&track.genre); // 2.6 (1d): each genre a link
@@ -3030,9 +3029,9 @@ impl Player {
                                         ui.label(RichText::new(", ").font(look::text(13.0)).color(pal.text));
                                     }
                                     let r = ui.add(egui::Link::new(RichText::new(name).font(look::text(13.0)).color(pal.text)));
-                                    self.np_hits.detail_links.push((r.rect, name.clone()));
+                                    self.np_hits.detail_links.push((r.rect, pages[i].clone()));
                                     if r.clicked() {
-                                        open = Some(name.clone());
+                                        open = Some(pages[i].clone());
                                     }
                                 }
                             });

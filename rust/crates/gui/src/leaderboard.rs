@@ -41,6 +41,7 @@ use std::sync::Arc;
 use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, Layout, Rect, Sense, Ui};
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::pyunicode::casefold;
+use realhires::samename;
 use realhires::stats::{self, LeaderRow};
 use realhires::{musiclib, n_, tr};
 
@@ -356,6 +357,7 @@ impl Player {
     /// finds it; None when the library has no such artist.
     pub fn artist_link(&self, name: &str) -> Option<Link> {
         let mut names = vec![name.to_string()];
+        names.extend(self.state.same_names_of(name)); // 2.61
         names.extend(musiclib::split_artists(name, &self.lib.known).into_iter().take(1));
         for n in &names {
             for kind in ["artists", "album_artists"] {
@@ -372,22 +374,29 @@ impl Player {
     /// byte range in `shown` and the link to its own page (`musiclib::split_artists()`), so a
     /// featured artist is a link as the first one is.  One range over all of `shown` (the
     /// link `artist_link()` gives) when the field names one artist, or when `shown` is not
-    /// the field itself ("Unknown Artist" in the language in use).
-    pub fn artist_spans(&self, shown: &str, field: &str) -> Vec<(usize, usize, Option<Link>)> {
+    /// the field itself ("Unknown Artist" in the language in use).  `album`: the key of the
+    /// album it is about, or of the song's (2.61: which of two artists with the same name).
+    pub fn artist_spans(&self, shown: &str, field: &str, album: Option<&str>) -> Vec<(usize, usize, Option<Link>)> {
+        let link = |name: &str| self.artist_link(&samename::page_name(name, || album.unwrap_or_default().to_string()));
         let mut spans = vec![];
         if shown == field {
             let mut at = 0;
             for n in musiclib::split_artists(field, &self.lib.known) {
                 if let Some(i) = shown[at..].find(n.as_str()) {
-                    spans.push((at + i, at + i + n.len(), self.artist_link(&n)));
+                    spans.push((at + i, at + i + n.len(), link(&n)));
                     at += i + n.len();
                 }
             }
         }
         if spans.len() < 2 {
-            return vec![(0, shown.len(), self.artist_link(field))];
+            return vec![(0, shown.len(), link(field))];
         }
         spans
+    }
+
+    /// The key of the album a song of the library is on.
+    pub fn album_key_of_song(&self, path: &str) -> Option<String> {
+        self.lib.track(path).map(|t| samename::album_key(&t.album, &t.album_artist, &t.artist))
     }
 
     /// The links of `spans` (`artist_spans()`) over the text `shown` drawn in `font` at
@@ -635,7 +644,8 @@ impl Player {
             let arect = Rect::from_min_size(pos2(rect.left() + 94.0, mid + 2.0), g.size());
             ui.painter().galley(arect.min, g, pal.secondary);
             // 2.31 (item 34): each artist of the field its own link
-            let spans = self.artist_spans(&shown, &r.artist);
+            let album = if kind == "songs" { self.album_key_of_song(&r.key) } else { Some(r.key.clone()) };
+            let spans = self.artist_spans(&shown, &r.artist, album.as_deref());
             if let Some(l) = self.span_links(ui, arect, &shown, &look::text(12.0), &spans, ("board-artist", kind, i)) {
                 out = Some(l);
             }

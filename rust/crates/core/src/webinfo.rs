@@ -32,6 +32,7 @@ use sha1::{Digest, Sha1};
 use crate::json::{self, Value};
 use crate::lyrics::{self, normalize_name, Transport, TransportError};
 use crate::musicbrainz::{self, MbError, MusicBrainzClient};
+use crate::samename;
 use crate::tagedit::clean_value;
 
 /// Tests: one server for MusicBrainz (`/ws/2/…`), Wikidata (`/wikidata/w/api.php`),
@@ -505,10 +506,32 @@ pub fn artists_named(data: &Value, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The artist called `name` in the credit of the recording that is certainly this song.
+fn artist_of_recording(data: &Value, title: &str, name: &str) -> Option<String> {
+    objects(data.get("recordings"))
+        .filter(|r| score(r.get("score")) >= MIN_SCORE && musicbrainz::same_title(&text(r.get("title")), title))
+        .flat_map(|r| objects(r.get("artist-credit")))
+        .filter_map(|c| {
+            let a = c.get("artist")?;
+            let known_as = same_name(&text(a.get("name")), name) || same_name(&text(c.get("name")), name);
+            Some(text(a.get("id"))).filter(|id| known_as && !id.is_empty())
+        })
+        .next()
+}
+
 /// The artist's id on MusicBrainz: the artist credited on one of its albums (`albums`, the
 /// latest first; up to `ARTIST_ALBUMS` are tried) with this name, else the only artist of
 /// that name.  None when that is not certain (two artists of the same name, say).
-pub fn find_artist(mb: &mut MusicBrainzClient, name: &str, albums: &[String]) -> Result<Option<String>, WebError> {
+///
+/// `songs` (title, album): given only for one of two artists of the library with this name
+/// (2.61, `samename.rs`).  The albums may then be another artist's, who has them as a guest on a
+/// song, so the first `ARTIST_ALBUMS` songs find them, and the name alone never does.
+pub fn find_artist(
+    mb: &mut MusicBrainzClient,
+    name: &str,
+    albums: &[String],
+    songs: &[(String, String)],
+) -> Result<Option<String>, WebError> {
     if clean_value(name).is_empty() {
         return Ok(None);
     }
@@ -518,6 +541,17 @@ pub fn find_artist(mb: &mut MusicBrainzClient, name: &str, albums: &[String]) ->
                 return Ok(Some(c.id.clone()));
             }
         }
+    }
+    if !songs.is_empty() {
+        for (title, album) in songs.iter().filter(|s| !clean_value(&s.0).is_empty()).take(ARTIST_ALBUMS) {
+            let query = musicbrainz::recording_query(&lyrics::search_title(title), name, &lyrics::search_title(album));
+            let params = [("query".to_string(), query), ("limit".to_string(), "5".to_string())];
+            let found = mb.request("recording", &params)?.and_then(|d| artist_of_recording(&d, title, name));
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        return Ok(None);
     }
     let params = [
         ("query".to_string(), format!("artist:{}", musicbrainz::phrase(name))),
@@ -803,17 +837,18 @@ pub struct ArtistInfo {
 }
 
 /// The photo and the description of the artist called `name` (whose albums in the library
-/// are `albums`, the latest first), the description in the first of `langs` that has one;
-/// None when the artist is not found or neither is.
+/// are `albums`, the latest first; `songs`: see `find_artist()`), the description in the first
+/// of `langs` that has one; None when the artist is not found or neither is.
 pub fn artist_info(
     mb: &mut MusicBrainzClient,
     wiki: &mut WikiClient,
     src: &Sources,
     name: &str,
     albums: &[String],
+    songs: &[(String, String)],
     langs: &[&str],
 ) -> Result<Option<ArtistInfo>, WebError> {
-    let Some(id) = find_artist(mb, name, albums)? else { return Ok(None) };
+    let Some(id) = find_artist(mb, name, albums, songs)? else { return Ok(None) };
     let links = links_of(mb, "artist", &id)?;
     let photo = match &links.wikidata {
         Some(q) => photo_of(wiki, src, q)?,
@@ -915,6 +950,16 @@ fn key_part(s: &str) -> String {
     }
 }
 
+/// An artist's name in a key.  2.61: of two artists with the same name, one the app calls by
+/// another name (`samename.rs`) has keys of their own, although `normalize_name()` drops the
+/// "(2)" of "Eve (2)".
+fn artist_part(name: &str) -> String {
+    match samename::tag_name(name) {
+        Some(tag) => format!("{}\u{1e}{}", key_part(&tag), samename::name_key(name)),
+        None => key_part(name),
+    }
+}
+
 /// The store's key of an album (its artist and title, as names are compared, and the
 /// languages asked for).
 pub fn album_key(artist: &str, album: &str, langs: &[&str]) -> String {
@@ -924,7 +969,7 @@ pub fn album_key(artist: &str, album: &str, langs: &[&str]) -> String {
 /// The store's key of an artist (its name, as names are compared, and the languages asked
 /// for).
 pub fn artist_key(name: &str, langs: &[&str]) -> String {
-    format!("{}\u{1f}{}", key_part(name), langs.join(","))
+    format!("{}\u{1f}{}", artist_part(name), langs.join(","))
 }
 
 /// The photo's file name: the SHA-1 of the artist's key.
@@ -1067,7 +1112,7 @@ pub fn photos_dir(library: Option<&Path>) -> PathBuf {
 
 /// The file of the photo the user chose for the artist `name` (whatever the app's language).
 pub fn chosen_path(dir: &Path, name: &str) -> PathBuf {
-    dir.join(format!("{CHOSEN_PREFIX}{}", photo_name(&key_part(name))))
+    dir.join(format!("{CHOSEN_PREFIX}{}", photo_name(&artist_part(name))))
 }
 
 /// Why a picture could not be made the artist's photo.
@@ -1335,7 +1380,7 @@ mod tests {
         ];
         let (mut mb, mut wiki, seen) = clients(answers);
         let got =
-            artist_info(&mut mb, &mut wiki, &src, "The Band", &["Night Drive".into()], &["ja", "en"]).unwrap().unwrap();
+            artist_info(&mut mb, &mut wiki, &src, "The Band", &["Night Drive".into()], &[], &["ja", "en"]).unwrap().unwrap();
         assert_eq!(got.photo, None, "no image on Wikidata");
         let about = got.about.unwrap();
         assert_eq!(about.text, "ザ・バンドは、イギリスのバンドである。2010年に結成された。");
@@ -1349,7 +1394,7 @@ mod tests {
             ("/ws/2/release-group?", r#"{"release-groups":[{"id":"rg1","score":100,"title":"Night Drive","artist-credit":[{"name":"The Band","artist":{"id":"a1","name":"The Band"}}]}]}"#.to_string()),
             ("/ws/2/artist/a1?", r#"{"id":"a1","relations":[]}"#.to_string()),
         ]);
-        assert_eq!(artist_info(&mut mb, &mut wiki, &src, "The Band", &["Night Drive".into()], &["en"]), Ok(None));
+        assert_eq!(artist_info(&mut mb, &mut wiki, &src, "The Band", &["Night Drive".into()], &[], &["en"]), Ok(None));
     }
 
     #[test]
@@ -1358,20 +1403,39 @@ mod tests {
             ("/ws/2/release-group?", r#"{"release-groups":[{"id":"rg1","score":100,"title":"Night Drive","artist-credit":[{"name":"The Band","artist":{"id":"a1","name":"The Band"}}]}]}"#.to_string()),
         ];
         let (mut mb, _, seen) = clients(answers);
-        assert_eq!(find_artist(&mut mb, "The Band", &["Night Drive".into()]), Ok(Some("a1".into())));
+        assert_eq!(find_artist(&mut mb, "The Band", &["Night Drive".into()], &[]), Ok(Some("a1".into())));
         assert_eq!(seen.lock().unwrap().len(), 1, "no artist search needed");
         // by name, only when one artist has it
         let (mut mb, _, _) = clients(vec![(
             "/ws/2/artist?",
             r#"{"artists":[{"id":"b1","score":100,"name":"Mono"},{"id":"b2","score":99,"name":"Mono"}]}"#.to_string(),
         )]);
-        assert_eq!(find_artist(&mut mb, "Mono", &[]), Ok(None));
+        assert_eq!(find_artist(&mut mb, "Mono", &[], &[]), Ok(None));
         let (mut mb, _, _) = clients(vec![(
             "/ws/2/artist?",
             r#"{"artists":[{"id":"b1","score":100,"name":"Mono"},{"id":"b2","score":60,"name":"Monotone"}]}"#
                 .to_string(),
         )]);
-        assert_eq!(find_artist(&mut mb, "Mono", &[]), Ok(Some("b1".into())));
+        assert_eq!(find_artist(&mut mb, "Mono", &[], &[]), Ok(Some("b1".into())));
+
+        // 2.61: one of two artists with this name, a guest on another artist's album, is found
+        // through the song, and never by the name alone
+        let guest = [("Tonight (feat. Mono)".to_string(), "Planet (Deluxe)".to_string())];
+        let recording = |title: &str| {
+            format!(
+                r#"{{"recordings":[{{"id":"r1","score":100,"title":"{title}","artist-credit":[{{"name":"Marrow","joinphrase":" feat. ","artist":{{"id":"m1","name":"Marrow"}}}},{{"name":"Mono","artist":{{"id":"b2","name":"Mono"}}}}]}}]}}"#
+            )
+        };
+        for (title, want) in [("Tonight", Some("b2".to_string())), ("Tonight Again", None)] {
+            let (mut mb, _, seen) = clients(vec![
+                ("/ws/2/release-group?", r#"{"release-groups":[]}"#.to_string()),
+                ("/ws/2/recording?", recording(title)),
+            ]);
+            assert_eq!(find_artist(&mut mb, "Mono", &["Planet (Deluxe)".into()], &guest), Ok(want));
+            let seen = seen.lock().unwrap().clone();
+            assert_eq!(seen.len(), 2, "{seen:?}");
+            assert!(seen[1].contains("query=recording%3A%22tonight%22+AND+artist%3A%22Mono%22+AND+release%3A%22planet%22"), "{}", seen[1]);
+        }
 
         let dir = std::env::temp_dir().join(format!("webinfo-store-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

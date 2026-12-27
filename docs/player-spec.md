@@ -4317,3 +4317,26 @@ is an add-on that says it is made for a phone too.
   for playing, its lyrics are asked of that computer.
 - **Older apps**: one before 1.17 would install Karaoke and have no way to open it. The list of add-ons therefore names the app's
   version in the key of the phone's file, which older apps do not know, so they say that the add-on is not made for them.
+
+## 2.61: two artists with the same name (built on 2026-12-27)
+
+The user asked (2026-12-27), with a picture of the page of Eve, the Japanese singer, on which Doja Cat's "Planet Her (Deluxe)"
+stood because the American rapper Eve is a guest on it: "Same name but different artist, how to fix?", and answered "Yes
+please" to a proper "different artist with the same name" option that needs no tags edited.
+
+### Settled while building
+
+- **By hand, by album.** Nothing is guessed. The entry is where the wrong album is seen: in its menu on the artist's page. All
+  of an album's songs that name the artist go with it; an album with songs of both artists of one name is very rare, and
+  one entry for a whole album is less work than one for each song.
+- **The other one gets a name of the app's own** ("Eve (2)" is filled in), because two cards that both say "Eve" could not be
+  told apart, on the page, in the search or in Your Stats. Songs and albums go on showing the name in their tags.
+- **They are two artists everywhere**, not only on the page (hiding an album, 2.42, changed the page alone): history,
+  stats, shuffle, mixes, the photo and the description. What was played before counts for the right one too.
+- **No tag is written** by telling them apart, by taking an album back, by renaming the other one or by making them one again.
+  Renaming the first one, or merging into an artist of another name, writes tags as always, in their own songs only.
+- **Photo and description**: the other one is looked up through their own albums and, since the album is often someone else's,
+  through the recording of one of their songs, whose credit says which artist of that name it is. The name alone is never
+  asked for, since it finds the better known one. When nothing is found, the page shows the latest album's cover.
+- For every profile, as the hidden albums. Another computer's library that is in use here is grouped with this computer's own
+  list; the list is not copied to a phone or another computer.

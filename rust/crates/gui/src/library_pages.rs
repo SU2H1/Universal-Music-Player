@@ -372,7 +372,7 @@ impl Player {
             // 2.4: the artist is a link of its own (on top of the row); 2.31 (item 34): each
             // artist of the field
             let shown = tr_name(&r.artist).to_string();
-            let spans = self.artist_spans(&shown, &r.artist);
+            let spans = self.artist_spans(&shown, &r.artist, self.album_key_of_song(&r.path).as_deref());
             if let Some(l) = self.span_links(ui, artist_rect, &shown, &look::text(13.0), &spans, ("day-artist", i)) {
                 follow = Some(l);
             }
@@ -1272,10 +1272,11 @@ impl Player {
                         "albums" => (me.album_link(&r.name, &r.artist, album_paths.get(&r.key).map(|v| v.as_slice()).unwrap_or(&[])), None),
                         _ => (me.genre_plays_link(&r.name), None), // 2.6.2 (1bf): its ranking
                     };
+                    let album = if kind == "songs" { me.album_key_of_song(&r.key) } else { Some(r.key.clone()) };
                     TopRow {
                         rank: format!("{:>2}", i + 1),
                         name: tr_name(&r.name).to_string(),
-                        artist_spans: if artist.is_empty() { vec![] } else { me.artist_spans(&artist, &r.artist) },
+                        artist_spans: if artist.is_empty() { vec![] } else { me.artist_spans(&artist, &r.artist, album.as_deref()) },
                         artist,
                         link,
                         song,

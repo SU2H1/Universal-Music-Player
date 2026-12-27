@@ -1102,6 +1102,14 @@ pub fn normalize_name(name: &str) -> String {
     strip(&base).to_string()
 }
 
+/// A title to search a catalogue for: without what is in brackets, "feat. …" and "- 2011
+/// Remaster" (as `normalize_name()`), its punctuation kept; the title itself when nothing is left.
+pub(crate) fn search_title(title: &str) -> String {
+    let cut = sub_version(&sub_feat(&sub_brackets(&casefold(title))));
+    let cut = cut.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cut.is_empty() { strip(title).to_string() } else { cut }
+}
+
 pub(crate) fn same_artist(a: &str, b: &str) -> bool {
     let (na, nb) = (normalize_name(a), normalize_name(b));
     if na.is_empty() || nb.is_empty() {

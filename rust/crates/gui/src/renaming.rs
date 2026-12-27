@@ -24,6 +24,7 @@ use egui::Ui;
 use realhires::i18n::{self, tr_name};
 use realhires::musiclib::{self, Album};
 use realhires::pyunicode::{casefold, strip};
+use realhires::samename;
 use realhires::{n_, tr};
 
 use crate::look::Palette;
@@ -233,15 +234,20 @@ impl Player {
     /// album artist names one of them, each with its new fields, asked about first.
     pub fn retag_artists(&mut self, kind: &'static str, names: &[String], text: &str, merge: bool) -> Result<(), String> {
         let new = realhires::tagedit::check_group_name(kind, text).map_err(|e| realhires::i18n::tr_text(&e.0))?;
-        let from: Vec<String> =
+        let mut from: Vec<String> =
             names.iter().filter_map(|n| self.lib.find_group(kind, n)).map(|g| self.lib.groups(kind)[g].name.clone()).collect();
+        // 2.61: joining an artist only the app calls so: that name is written for their songs too
+        if samename::tag_name(&new).is_some() && !from.iter().any(|f| samename::name_key(f) == samename::name_key(&new)) {
+            from.push(new.clone());
+        }
         let items: Vec<(String, Vec<(String, String)>)> = self
             .lib
             .tracks
             .iter()
             .filter_map(|t| {
                 // 2.42: an album hidden from the artist's page is by another artist of that name
-                let from = self.not_hidden_from(t, &from);
+                // 2.61: of two artists with one name only the songs of the one renamed
+                let from = samename::in_tags(&self.not_hidden_from(t, &from), t);
                 let c = musiclib::artist_changes(t, &from, &new, &self.lib.known);
                 (!c.is_empty()).then(|| (t.path.clone(), c))
             })
@@ -389,6 +395,7 @@ impl Player {
             if hidden > 0 {
                 self.save_state();
             }
+            self.same_names_written(&from); // 2.61
         }
         self.done_selecting();
         let cfg = self.scanner.cfg.clone();

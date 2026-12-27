@@ -206,7 +206,7 @@ impl Player {
                         // several artists: which one's page
                         crate::popmenu::menu(&r, false, |ui| {
                             for n in &names {
-                                if crate::popmenu::item(ui, Icon::Person, tr_name(n), true) {
+                                if crate::popmenu::item(ui, Icon::Person, &crate::samenames::shown_name(n), true) {
                                     self.open_artist(n);
                                     ui.close();
                                 }
@@ -312,10 +312,7 @@ impl Player {
         let bg = tint(self, &key, pal);
         let picture = self.covers.get_large(&key, &self.lib.album_paths[idx]);
         let paths: Vec<String> = a.tracks.iter().map(|t| t.path.clone()).collect();
-        let names = {
-            let v = musiclib::split_artists(&a.artist, &self.lib.known);
-            if v.is_empty() { vec![a.artist.clone()] } else { v }
-        };
+        let names = self.lib.artists_of_album(&a);
         let genre = if a.genre.trim().is_empty() { String::new() } else { tr_name(&a.genre).to_string() };
         let small: Vec<String> = [genre, a.year.clone(), format_line(&a)].into_iter().filter(|s| !s.is_empty()).collect();
         let title = tr_name(&a.title).to_string();
@@ -709,6 +706,19 @@ impl Player {
             let label = if hidden { tr!("Show on This Artist's Page") } else { tr!("Hide from This Artist's Page") };
             if sheet_row(ui, pal, Icon::Person, label, true, "sheet_hide_album") {
                 self.set_album_hidden(&artist, key, !hidden);
+                done = true;
+            }
+        }
+        // 2.61: or by another artist of that name
+        if let Some((artist, tag)) = self.same_name_offer(idx) {
+            if let Some(tag) = tag {
+                if sheet_row(ui, pal, Icon::Person, &tr!("Same Artist as “{name}”", name = tag), true, "sheet_same_artist") {
+                    self.give_album(&tag, &tag, key);
+                    done = true;
+                }
+            }
+            if sheet_row(ui, pal, Icon::Person, tr!("Different Artist with the Same Name…"), true, "sheet_other_artist") {
+                self.ask_same_name(&artist, idx);
                 done = true;
             }
         }
@@ -1128,8 +1138,8 @@ impl Player {
                     return true;
                 }
             }
-            let artist = track.as_ref().map(|t| t.artist.trim()).filter(|a| !a.is_empty());
-            if let Some(name) = artist.and_then(|a| realhires::musiclib::split_artists(a, &self.lib.known).into_iter().next()) {
+            let artist = track.as_ref().filter(|t| !t.artist.trim().is_empty());
+            if let Some(name) = artist.and_then(|t| self.lib.artists_of(t).into_iter().next()) {
                 if sheet_row(ui, pal, Icon::Person, tr!("Go to the artist"), true, "sheet_artist") {
                     self.leave_full_screen();
                     self.open_artist(&name);

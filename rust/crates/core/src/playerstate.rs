@@ -8,6 +8,7 @@ use crate::eq::EqState;
 use crate::json::{self, Obj as ObjectBuilder, Value};
 use crate::playqueue::{REPEAT_MODES, SHUFFLE_MODES};
 use crate::pyunicode::casefold;
+use crate::samename::{name_key, SameName};
 
 pub const PLAYER_ENV: &str = "REALHIRES_PLAYER";
 pub const FILE_NAME: &str = "player.json";
@@ -328,6 +329,12 @@ pub struct PlayerState {
     /// (`Album::key`, which a renamed file keeps).  "hidden_albums" in player.json, written only
     /// when there is one, kept for the computer (every profile)
     pub hidden_albums: HiddenAlbums,
+    /// 2.61 (the user's ask of 2026-12-27, "Same name but different artist, how to fix?"): the
+    /// artists that share their name with another one, what the app calls each and the albums
+    /// that are theirs (`samename.rs`, which `use_names()` gives them to).  "same_names" in
+    /// player.json ([{artist, name, albums}]), written only when there is one, kept for the
+    /// computer (every profile)
+    pub same_names: Vec<SameName>,
     /// 2.48 (the user's asks of 2026-12-23, "options to display artists instead of rows of songs,
     /// albums" and "add songs only no lrc"): what the page of a phone shows (one of
     /// `PHONE_VIEWS`) and whether songs are copied without their lyrics files; "phone_view",
@@ -440,6 +447,7 @@ impl Default for PlayerState {
             video_files: Default::default(),
             card_order: Default::default(),
             hidden_albums: Default::default(),
+            same_names: vec![],
             phone_view: PHONE_VIEWS[0].into(),
             phone_songs_only: false,
         }
@@ -811,6 +819,105 @@ impl PlayerState {
     /// Nothing is hidden from this artist's page any more; true when something was.
     pub fn show_albums_of(&mut self, artist: &str) -> bool {
         self.hidden_albums.remove(&artist_name_key(artist)).is_some()
+    }
+
+    // -------------------------------------- artists with the same name (2.61) ---
+    /// The artist the app calls `name` because another one has that name in the tags.
+    pub fn same_name(&self, name: &str) -> Option<&SameName> {
+        self.same_names.iter().find(|s| name_key(&s.name) == name_key(name))
+    }
+
+    /// What the app calls the other artists named `artist` in the tags.
+    pub fn same_names_of(&self, artist: &str) -> Vec<String> {
+        self.same_names.iter().filter(|s| name_key(&s.artist) == name_key(artist)).map(|s| s.name.clone()).collect()
+    }
+
+    /// "Eve (2)", the first number that `taken` does not know.
+    pub fn free_same_name(&self, artist: &str, taken: impl Fn(&str) -> bool) -> String {
+        (2..).map(|n| format!("{artist} ({n})")).find(|name| self.same_name(name).is_none() && !taken(name)).unwrap_or_default()
+    }
+
+    /// The `artist` in the tags of this album (its key) is the one the app calls `name`; with
+    /// `artist` itself as the name, the first one again.  True when that changed anything.
+    pub fn set_same_name(&mut self, artist: &str, name: &str, album: &str) -> bool {
+        let (artist, name) = (crate::pyunicode::strip(artist), crate::pyunicode::strip(name));
+        let (who, called) = (name_key(artist), name_key(name));
+        if who.is_empty() || called.is_empty() || album.is_empty() {
+            return false;
+        }
+        let first = who == called;
+        let of = |s: &SameName| name_key(&s.artist) == who && s.albums.iter().any(|k| k == album);
+        let taken = |s: &SameName| name_key(&s.name) == called && name_key(&s.artist) != who;
+        let now = self.same_names.iter().find(|s| of(s)).map(|s| name_key(&s.name));
+        if now.as_ref().map_or(first, |n| *n == called) || self.same_names.iter().any(taken) {
+            return false;
+        }
+        for s in self.same_names.iter_mut().filter(|s| name_key(&s.artist) == who) {
+            s.albums.retain(|k| k != album);
+        }
+        if !first {
+            match self.same_names.iter_mut().find(|s| name_key(&s.name) == called) {
+                Some(s) => {
+                    s.albums.push(album.to_string());
+                    s.albums.sort();
+                }
+                None => self.same_names.push(SameName { artist: artist.into(), name: name.into(), albums: vec![album.to_string()] }),
+            }
+        }
+        self.same_names.retain(|s| !s.albums.is_empty());
+        true
+    }
+
+    /// The app calls the artist `old` `new` from now on, with the albums hidden from their page,
+    /// their pins and their colours; false when no artist is called that, or `new` is taken.
+    pub fn rename_same_name(&mut self, old: &str, new: &str) -> bool {
+        let new = crate::pyunicode::strip(new);
+        let (from, to) = (name_key(old), name_key(new));
+        let taken = self.same_names.iter().any(|s| name_key(&s.name) == to && to != from || name_key(&s.artist) == to);
+        let Some(s) = self.same_names.iter_mut().find(|s| name_key(&s.name) == from).filter(|_| !to.is_empty() && !taken) else {
+            return false;
+        };
+        s.name = new.to_string();
+        if from == to {
+            return true;
+        }
+        if let Some(albums) = self.hidden_albums.remove(&artist_name_key(old)) {
+            self.hidden_albums.insert(artist_name_key(new), albums);
+        }
+        for kind in ["artist", "album_artist", "composer"] {
+            let (a, b) = (label_key(kind, old), label_key(kind, new));
+            for pin in self.pins.iter_mut().filter(|p| p.0 == kind && p.1 == a) {
+                pin.1.clone_from(&b);
+            }
+            if let Some(color) = self.labels.remove(&(kind.to_string(), a)) {
+                self.labels.insert((kind.to_string(), b), color);
+            }
+        }
+        true
+    }
+
+    /// No artist is called `name` by the app any more (their songs' tags name them now); true
+    /// when one was.
+    pub fn forget_same_name(&mut self, name: &str) -> bool {
+        let n = self.same_names.len();
+        self.same_names.retain(|s| name_key(&s.name) != name_key(name));
+        self.same_names.len() < n
+    }
+
+    /// An album is now another one (its name or album artist was changed): it stays with the
+    /// artist it was with.  True when it was with one of `same_names`.
+    pub fn same_name_album_renamed(&mut self, old: &str, new: &str) -> bool {
+        if old.is_empty() || new.is_empty() || old == new {
+            return false;
+        }
+        let mut changed = false;
+        for s in self.same_names.iter_mut().filter(|s| s.albums.iter().any(|k| k == old)) {
+            s.albums.retain(|k| k != old && k != new);
+            s.albums.push(new.to_string());
+            s.albums.sort();
+            changed = true;
+        }
+        changed
     }
 
     // ------------------------------------------------------------- pins ---
@@ -1419,6 +1526,17 @@ impl PlayerState {
                 let list = |v: &Vec<String>| Value::Array(v.iter().cloned().map(Value::Str).collect());
                 Value::Object(self.hidden_albums.iter().map(|(k, v)| (k.clone(), list(v))).collect())
             })
+            // 2.61: only once two artists with the same name were kept apart
+            .put_if("same_names", !self.same_names.is_empty(), || {
+                let one = |s: &SameName| {
+                    ObjectBuilder::new()
+                        .put("artist", s.artist.as_str())
+                        .put("name", s.name.as_str())
+                        .put("albums", Value::Array(s.albums.iter().cloned().map(Value::Str).collect()))
+                        .build()
+                };
+                Value::Array(self.same_names.iter().map(one).collect())
+            })
             // 2.48: only once changed
             .put_if("phone_view", self.phone_view != PHONE_VIEWS[0], || Value::Str(self.phone_view.clone()))
             .put_if("phone_songs_only", self.phone_songs_only, || Value::Bool(true))
@@ -1706,6 +1824,12 @@ impl PlayerState {
                 for key in albums.as_array().into_iter().flatten().filter_map(Value::as_str) {
                     st.set_album_hidden(artist, key, true);
                 }
+            }
+        }
+        for s in data.get("same_names").and_then(Value::as_array).into_iter().flatten() {
+            let of = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or("");
+            for key in s.get("albums").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                st.set_same_name(of("artist"), of("name"), key);
             }
         }
         if let Some(v) = data.get("phone_view").and_then(Value::as_str).filter(|v| PHONE_VIEWS.contains(v)) {
@@ -2137,6 +2261,46 @@ mod tests {
         let st = PlayerState::from_json(&bad);
         assert_eq!(st.hidden_albums.len(), 1);
         assert_eq!(st.hidden_albums.get("mira").unwrap(), &["z".to_string()]);
+    }
+
+    /// 2.61: artists with the same name: per album, kept in player.json, with what is kept by
+    /// their name when it is changed, and following an album to its new name.
+    #[test]
+    fn artists_with_the_same_name_261() {
+        let mut st = PlayerState::default();
+        let (a, b) = ("planet\u{0}marrow", "tides\u{0}nova");
+        assert!(!st.to_json().as_object().unwrap().iter().any(|(k, _)| k == "same_names"), "written only once used");
+        assert_eq!(st.free_same_name("Nova", |n| n == "Nova (2)"), "Nova (3)");
+        assert!(st.set_same_name("Nova", "Nova (2)", a) && st.set_same_name(" NOVA", "nova (2)", b));
+        assert!(!st.set_same_name("Nova", "Nova (2)", a) && !st.set_same_name("Nova", "Nova", "x") && !st.set_same_name("Nova", "", a));
+        assert!(!st.set_same_name("Mira", "Nova (2)", "x"), "the name is another artist's");
+        assert_eq!(st.free_same_name("Nova", |_| false), "Nova (3)");
+        let both = SameName { artist: "Nova".into(), name: "Nova (2)".into(), albums: vec![a.into(), b.into()] };
+        assert_eq!((&st.same_names, st.same_name("NOVA (2)"), st.same_name("Nova")), (&vec![both.clone()], Some(&both), None));
+        let back = PlayerState::from_json(&crate::json::parse(&crate::json::dumps(&st.to_json(), crate::json::Style::PRETTY)).unwrap());
+        assert_eq!(back.same_names, st.same_names);
+        // a third one takes an album, and a name of its own
+        assert!(st.set_same_name("Nova", "Nova (UK)", b));
+        assert_eq!(st.same_names_of("nova"), ["Nova (2)", "Nova (UK)"]);
+        // another name: what is kept by the name follows
+        st.set_album_hidden("Nova (2)", a, true);
+        st.set_pinned("artist", "Nova (2)", true);
+        st.set_label("album_artist", "Nova (2)", Some("#ff3b30"));
+        assert!(!st.rename_same_name("Nova (2)", "Nova (UK)") && !st.rename_same_name("Nova (2)", "nova") && !st.rename_same_name("Mira", "x"));
+        assert!(st.rename_same_name("Nova (2)", "Nova (band)"));
+        assert!(st.is_album_hidden("Nova (band)", a) && st.is_pinned("artist", "Nova (band)") && !st.is_pinned("artist", "Nova (2)"));
+        assert_eq!(st.label_of("album_artist", "Nova (band)"), Some("#ff3b30"));
+        assert!(st.rename_same_name("Nova (band)", "NOVA (band)"), "its letters only");
+        // the album was renamed; one of nobody changes nothing
+        assert!(st.same_name_album_renamed(a, "planets\u{0}marrow") && !st.same_name_album_renamed("x", "y"));
+        assert_eq!(st.same_name("Nova (band)").unwrap().albums, ["planets\u{0}marrow"]);
+        // the first Nova's again: no artist without an album is left
+        assert!(st.set_same_name("Nova", "Nova", "planets\u{0}marrow") && !st.set_same_name("Nova", "Nova", "planets\u{0}marrow"));
+        assert!(st.forget_same_name("nova (uk)") && !st.forget_same_name("Nova (UK)"));
+        assert!(st.same_names.is_empty());
+        let bad = crate::json::parse(r#"{"same_names": [1, {"artist": "", "name": "x", "albums": ["y"]}, {"artist": "Nova", "name": "Nova", "albums": ["y"]}, {"artist": "Nova", "name": "N", "albums": [2, "z"]}]}"#).unwrap();
+        let st = PlayerState::from_json(&bad);
+        assert_eq!(st.same_names, [SameName { artist: "Nova".into(), name: "N".into(), albums: vec!["z".into()] }]);
     }
 
     /// 2.48: a phone's page keeps its view and "songs only"; nothing is written before a change,

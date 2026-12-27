@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::pyunicode::{casefold, strip};
+use crate::samename;
 
 pub const SHUFFLE_MODES: [&str; 6] = ["off", "songs", "library", "genre", "artist", "album"];
 pub const REPEAT_MODES: [&str; 4] = ["off", "song", "album", "stop"];
@@ -529,7 +530,8 @@ impl PlayQueue {
         }
         let key = |s: &Song| match mode {
             "genre" => s.genre_key(),
-            "artist" => s.artist_key(),
+            // 2.61: of two artists with the same name the one of the song playing
+            "artist" => samename::name_key(&samename::page_name(&s.artist_key(), || s.album_key())),
             _ => s.album_key(),
         };
         if let ("genre", Some(known)) = (mode, &self.known_genres) {

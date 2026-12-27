@@ -9,6 +9,7 @@ use chrono::{Datelike, Local, TimeZone, Timelike};
 use crate::json::{Obj as ObjectBuilder, Value};
 use crate::musiclib::Track;
 use crate::pyunicode::{casefold, strip};
+use crate::samename;
 
 pub const COUNTED_SECONDS: f64 = 30.0;
 pub const PERIODS: [&str; 4] = ["Last 30 days", "This year", "Last year", "All time"];
@@ -175,9 +176,10 @@ pub fn compute(plays: &[Play], local: &dyn Fn(f64) -> LocalParts) -> Stats {
         let album_artist =
             if strip(&p.album_artist).is_empty() { artist.clone() } else { strip(&p.album_artist).to_string() };
         let title = if p.title.is_empty() { p.path.clone() } else { p.title.clone() };
+        let page = page_of(p, &artist);
         let mut entries = vec![
             (0, p.path.clone(), title, artist.clone()),
-            (1, casefold(&artist), artist.clone(), String::new()),
+            (1, casefold(&page), page, String::new()),
             (2, format!("{}\u{0}{}", casefold(&album), casefold(&album_artist)), album, album_artist),
         ];
         // 2.6 (1d): a song of several genres counts under each
@@ -497,6 +499,12 @@ fn play_genres(p: &Play, known: &std::collections::HashSet<String>) -> Vec<Strin
     if v.is_empty() { vec!["Unknown Genre".to_string()] } else { v }
 }
 
+/// 2.61: the artist of a play as the app calls them, so that two with the same name are two
+/// (`samename.rs`).
+fn page_of(p: &Play, artist: &str) -> String {
+    samename::page_name(artist, || samename::album_key(&p.album, &p.album_artist, &p.artist))
+}
+
 /// (artist, album, album artist) of a play, as `compute()` names them.
 fn names(p: &Play) -> (String, String, String) {
     let (a, aa) = (strip(&p.artist), strip(&p.album_artist));
@@ -579,7 +587,10 @@ pub fn leaderboard_by(plays: &[Play], kind: &str, top: usize, by: &str) -> Vec<L
                 let name = if title.is_empty() { crate::paths::stem(&p.path) } else { title.to_string() };
                 vec![(p.path.clone(), name, artist)]
             }
-            "artists" => vec![(casefold(&artist), artist, String::new())],
+            "artists" => {
+                let page = page_of(p, &artist);
+                vec![(casefold(&page), page, String::new())]
+            }
             // 2.6 (1d): a song of several genres counts under each
             "genres" => play_genres(p, &known).into_iter().map(|g| (casefold(&g), g, String::new())).collect(),
             _ => vec![(format!("{}\u{0}{}", casefold(&album), casefold(&album_artist)), album, album_artist)],

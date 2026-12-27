@@ -63,8 +63,17 @@ pub const MAX_FAILS: usize = 3;
 #[derive(Clone, Debug)]
 enum Job {
     Album { key: String, title: String, artist: String, langs: Vec<&'static str>, server: String },
-    /// (`again`, 2.42: looked up although the store knows it, `artist_again()`)
-    Artist { key: String, name: String, albums: Vec<String>, langs: Vec<&'static str>, server: String, again: bool },
+    /// (`again`, 2.42: looked up although the store knows it, `artist_again()`; `songs`, 2.61:
+    /// for one of two artists with the same name, `wi::find_artist()`)
+    Artist {
+        key: String,
+        name: String,
+        albums: Vec<String>,
+        songs: Vec<(String, String)>,
+        langs: Vec<&'static str>,
+        server: String,
+        again: bool,
+    },
 }
 
 impl Job {
@@ -323,7 +332,7 @@ fn answer(
             }
             Ok(Answer::Album(key.clone(), found.map(|_| e)))
         }
-        Job::Artist { key, name, albums, langs, server, again } => {
+        Job::Artist { key, name, albums, songs, langs, server, again } => {
             if let Some(s) = store.filter(|_| !again) {
                 if let Some(e) = s.get(wi::ARTIST, key, now) {
                     if !e.found {
@@ -345,7 +354,7 @@ fn answer(
             }
             let src = Sources::new(server);
             let mut mb = MusicBrainzClient::new(&src.musicbrainz).with_stop(stop.clone());
-            let Some(info) = wi::artist_info(&mut mb, wiki, &src, name, albums, langs)? else {
+            let Some(info) = wi::artist_info(&mut mb, wiki, &src, name, albums, songs, langs)? else {
                 if let Some(s) = store {
                     s.put(wi::ARTIST, key, &Entry::none(now));
                 }
@@ -589,11 +598,20 @@ impl Player {
             .take(wi::ARTIST_ALBUMS)
             .collect();
         let key = wi::artist_key(name, langs);
+        // 2.61: one of two artists with the same name is asked for by the name in the tags, and
+        // found through their songs too: the albums may be another artist's
+        let tag = realhires::samename::tag_name(name);
+        let theirs = |t: &&realhires::musiclib::Track| self.lib.artists_of(t).iter().any(|n| n == name) && !t.title.is_empty();
+        let songs = match &tag {
+            Some(_) => list.iter().flat_map(|a| a.tracks.iter().filter(theirs)).take(wi::ARTIST_ALBUMS).map(|t| (t.title.clone(), t.album.clone())).collect(),
+            None => vec![],
+        };
         Some(Job::Artist {
             again: self.webinfo.again.contains(&key),
             key,
-            name: name.to_string(),
+            name: tag.unwrap_or_else(|| name.to_string()),
             albums: titles,
+            songs,
             langs: langs.to_vec(),
             server: self.scanner.cfg.musicbrainz_server.clone(),
         })
@@ -726,6 +744,23 @@ impl Player {
         });
         self.webinfo.chosen.insert(path, found.clone());
         found
+    }
+
+    /// Where the photo the user chose for the artist `name` is kept.
+    pub(crate) fn chosen_photo_path(&mut self, name: &str) -> PathBuf {
+        wi::chosen_path(&self.photos_dir(), name)
+    }
+
+    /// 2.61: the artist whose chosen photo is `old` is called `name` now: it goes with them.
+    pub(crate) fn chosen_photo_moved(&mut self, old: &Path, name: &str) {
+        let new = self.chosen_photo_path(name);
+        if old != new && old.is_file() {
+            if let Err(e) = std::fs::rename(old, &new) {
+                realhires::applog::warning("webinfo", &format!("The photo of an artist could not be moved: {e}"));
+            }
+        }
+        self.webinfo.chosen.remove(old);
+        self.webinfo.chosen.remove(&new);
     }
 
     /// Make the picture in `file` the photo of the artist `name` (2.32, "Allow user to choose
