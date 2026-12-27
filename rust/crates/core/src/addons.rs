@@ -35,6 +35,8 @@
 //! * 2.56: the calls that need an answer of the app (the library, Up Next, playlists and the
 //!   rest of the player) wait for it at `Bridge::desk` (`addonreach.rs`), and an add-on that
 //!   follows something of it (`Manifest::follows`) is told when it changes (`Addons::tell()`).
+//! * 2.60: an add-on with a remote (`Manifest::remote`) is asked for its picture by the server's
+//!   threads themselves (`Bridge::remotes`, `addonremote.rs`), not by the app.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -49,6 +51,7 @@ use sha1::{Digest, Sha1};
 pub use ump_addon::{EntryFn, UmpAddon, UmpHost, API_VERSION, ENTRY, LOG_ERROR, LOG_INFO, LOG_WARNING};
 
 use crate::addonreach::{self as reach, Desk, Listen, Pictures};
+use crate::addonremote::Remotes;
 use crate::json::{self, Obj, Value};
 use crate::vsthost::{app_machine, app_system, arch_name, binary_kind, system_name};
 
@@ -447,6 +450,8 @@ pub struct Manifest {
     pub side: bool,
     /// 2.56: what it is told changes of (`addonreach::TOPICS`)
     pub follows: Vec<String>,
+    /// 2.60: paired phones and other computers can work it (`addonremote.rs`)
+    pub remote: bool,
 }
 
 /// A text without control characters, at most `limit` characters.
@@ -577,6 +582,7 @@ impl Manifest {
             page: v.get("page").and_then(Value::as_bool).unwrap_or(false),
             side: v.get("side").and_then(Value::as_bool).unwrap_or(false),
             follows: v.get("follows").map(|f| named(&reach::TOPICS, f)).unwrap_or_default(),
+            remote: v.get("remote").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -598,6 +604,7 @@ impl Manifest {
             .put_if("page", self.page, || true.into())
             .put_if("side", self.side, || true.into())
             .put_if("follows", !self.follows.is_empty(), || Value::Array(self.follows.iter().map(|t| t.as_str().into()).collect()))
+            .put_if("remote", self.remote, || true.into())
             .build()
     }
 
@@ -879,8 +886,9 @@ pub struct Request {
 
 /// The player's side of the add-ons' requests, shared with their threads.
 pub struct Bridge {
-    /// `{"state": "playing"|"paused"|"stopped", "song": {…}|null, "position": seconds}`
-    now: Mutex<Value>,
+    /// `{"state": "playing"|"paused"|"stopped", "song": {…}|null, "position": seconds}`, and
+    /// when the app said so
+    now: Mutex<(Value, Option<Instant>)>,
     /// each add-on's settings
     settings: Mutex<HashMap<String, Value>>,
     requests: Mutex<Vec<Request>>,
@@ -903,6 +911,8 @@ pub struct Bridge {
     pub desk: Desk,
     pub pictures: Pictures,
     listen: Mutex<Option<Listen>>,
+    /// 2.60: the add-ons with a remote, for the threads that answer paired devices
+    pub remotes: Remotes,
     dir: PathBuf,
     /// called after a request was queued (the app repaints)
     wake: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -914,7 +924,7 @@ pub type Outputs = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 impl Default for Bridge {
     fn default() -> Self {
         Bridge {
-            now: Mutex::new(Value::Null),
+            now: Mutex::default(),
             settings: Mutex::new(HashMap::new()),
             requests: Mutex::new(vec![]),
             sound: Mutex::default(),
@@ -927,6 +937,7 @@ impl Default for Bridge {
             desk: Desk::default(),
             pictures: Pictures::default(),
             listen: Mutex::default(),
+            remotes: Remotes::default(),
             dir: folder(),
             wake: Mutex::new(None),
         }
@@ -936,8 +947,18 @@ impl Default for Bridge {
 impl Bridge {
     pub fn set_now(&self, now: Value) {
         if let Ok(mut n) = self.now.lock() {
-            *n = now;
+            *n = (now, Some(Instant::now()));
         }
+    }
+
+    /// 2.60: what plays now: the state, the song or Null, and its second, which goes on while
+    /// the app has nothing new to say.
+    pub(crate) fn playing(&self) -> (String, Value, f64) {
+        let (now, at) = self.now.lock().map(|n| n.clone()).unwrap_or_default();
+        let state = now.get("state").and_then(Value::as_str).unwrap_or("stopped").to_string();
+        let since = at.filter(|_| state == "playing").map_or(0.0, |t| t.elapsed().as_secs_f64());
+        let position = now.get("position").and_then(Value::as_f64).unwrap_or(0.0) + since;
+        (state, now.get("song").cloned().unwrap_or(Value::Null), position)
     }
 
     pub fn set_wake(&self, wake: Box<dyn Fn() + Send>) {
@@ -1039,7 +1060,7 @@ impl Bridge {
                 .put("can", Value::Array(CALLS.iter().chain(&reach::ASKS).map(|c| (*c).into()).collect()))
                 .build(),
             "now_playing" => {
-                let now = self.now.lock().map(|n| n.clone()).unwrap_or(Value::Null);
+                let now = self.now.lock().map(|n| n.0.clone()).unwrap_or(Value::Null);
                 if now.is_null() {
                     Obj::new().put("state", "stopped").put("song", Value::Null).put("position", 0.0).build()
                 } else {
@@ -1189,6 +1210,8 @@ enum Job {
     Message(String, Want),
     /// an album was clicked (its message, and the click's number)
     Album(String, u64),
+    /// 2.60: a paired device asks for its remote, and waits for the picture
+    Remote(String, Sender<Value>),
     Close,
 }
 
@@ -1202,6 +1225,8 @@ pub enum Want {
     Update,
     /// 2.52: whether its stage comes, now that nobody uses the player
     Idle,
+    /// 2.60: all it holds: the user did something on a paired device
+    Afar,
 }
 
 /// What comes back from the add-ons' threads.
@@ -1363,6 +1388,16 @@ fn spawn_worker(path: String, id: String, start: Value, bridge: Arc<Bridge>, eve
                         let _ = events.send(Event::Scene(id.clone(), click, answer));
                         wake();
                     }
+                    Job::Remote(text, device) => {
+                        let answer = started.handle(&text).and_then(|a| json::parse(&a).ok()).unwrap_or(Value::Null);
+                        let (picture, rest) = crate::addonremote::parts(answer);
+                        let _ = device.send(picture);
+                        if let Some(rest) = rest {
+                            let rest = json::dumps(&rest, json::Style { ensure_ascii: false, ..json::Style::COMPACT });
+                            let _ = events.send(Event::Answer(id.clone(), rest, Want::Afar));
+                            wake();
+                        }
+                    }
                     Job::Close => break,
                 }
             }
@@ -1435,7 +1470,7 @@ pub enum Happening {
     /// an add-on's answer (`{"notice", "clipboard", "error", "window"}`), with its id and name;
     /// `update`: to a message of the player's own, so only an open window follows it; `idle`
     /// (2.52): to `addonstage::idle_json()`, so only its stage may come
-    Answer { id: String, name: String, answer: Value, update: bool, idle: bool },
+    Answer { id: String, name: String, answer: Value, update: bool, idle: bool, afar: bool },
     /// a request that needs the app, with the add-on's name
     Request { name: String, request: Request },
     /// an add-on did not start (the sentence, already with its name)
@@ -1664,6 +1699,7 @@ impl Addons {
     fn stop_one(&mut self, id: &str, wait: Duration) {
         self.bridge.desk.close(id); // (it may be waiting for this very thread)
         self.bridge.pictures.forget(id);
+        self.bridge.remotes.remove(id);
         self.started(id);
         self.forget_slot(id);
         self.bridge.set_idle(id, false);
@@ -1966,8 +2002,12 @@ impl Addons {
             match ev {
                 Event::Started(id, Ok((m, slot))) => {
                     self.started(&id);
-                    if self.workers.contains_key(&id) {
+                    if let Some(w) = self.workers.get(&id) {
                         self.status.insert(id.clone(), Status::Running);
+                        if m.remote {
+                            let tx = w.tx.clone();
+                            self.bridge.remotes.add(&id, &m.name, &m.icon, Box::new(move |text, device| tx.send(Job::Remote(text, device)).is_ok()));
+                        }
                         if let Some(slot) = slot {
                             self.slots.insert(id.clone(), slot);
                             self.audio_changed();
@@ -1997,7 +2037,7 @@ impl Addons {
                     let name = self.entry(&id).map(|e| e.manifest.name.clone()).unwrap_or_else(|| id.clone());
                     let answer = json::parse(&text).ok().filter(|v| v.as_object().is_some());
                     if let Some(answer) = answer {
-                        out.push(Happening::Answer { id, name, answer, update: want == Want::Update, idle: want == Want::Idle });
+                        out.push(Happening::Answer { id, name, answer, update: want == Want::Update, idle: want == Want::Idle, afar: want == Want::Afar });
                     }
                 }
                 Event::Scene(id, click, text) => {
@@ -2043,6 +2083,7 @@ impl Addons {
         let ids: Vec<String> = self.workers.keys().cloned().collect();
         for id in &ids {
             self.bridge.desk.close(id);
+            self.bridge.remotes.remove(id);
             if let Some(w) = self.workers.get(id) {
                 let _ = w.tx.send(Job::Close);
             }
@@ -2070,7 +2111,7 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 13] = [
+    pub const KINDS: [(&str, u32); 14] = [
         ("good", 0),
         ("crash", 1),
         ("hang", 2),
@@ -2084,6 +2125,7 @@ pub mod test_addons {
         ("stage", 10),
         ("idle", 11),
         ("relay", 12),
+        ("remote", 13),
     ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 

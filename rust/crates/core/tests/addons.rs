@@ -584,3 +584,90 @@ fn an_add_on_with_a_window_shows_it_and_asks_for_transitions_242() {
     assert!(json::dumps(&answer, json::Style::COMPACT).contains(&format!("it is refused {}", a::SECOND_PASSED)));
     assert_eq!(a::transition_json("set", Value::Null, "").get("error"), None);
 }
+
+/// 2.60: an add-on's remote on a paired device, over HTTP on 127.0.0.1: the device is told which
+/// add-ons have one, gets the add-on's picture with the songs it wants and without this computer's
+/// paths, and what the user does there reaches the add-on and, where it is for the player, the app.
+#[test]
+fn a_paired_device_works_an_add_ons_remote_260() {
+    use realhires::addonremote::{Ask, Offered, Reply, NOT_THERE};
+    use realhires::addonstage::{self as s, Shape, Wish};
+    use realhires::musiclib::Track;
+    use realhires::netshare::{self, song_hash};
+    use realhires::remote::{self, Hub, Songs};
+    let Some(built) = built("remote") else { return };
+    let dir = tmp("remote");
+    let mut addons = Addons::open(&dir);
+    let m = a::probe(&built["remote"], child_command, Duration::from_secs(60)).unwrap();
+    assert!(m.remote && m.stage && Manifest::from_json(&m.to_json()).unwrap() == m);
+    addons.install(&built["remote"], m).unwrap();
+    wait(&mut addons, "the start", |a, _| a.status("test.remote") == Status::Running);
+    let plays = Obj::new().put("path", "/music/noon.flac").put("title", "Noon").put("duration", 100.0).build();
+    addons.playback("playing", plays, 7.0);
+
+    let track = |title: &str| Track { path: format!("/music/{}.flac", title.to_lowercase()), title: title.into(), artist: "Ada".into(), duration: 100.0, ..Default::default() };
+    let hub = Hub::new("Office PC", vec![]);
+    hub.set_songs(Songs::new(&[track("Noon"), track("Dawn"), track("Dusk")]));
+    let ssdp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = remote::Config { port: 0, ssdp_port: ssdp, announce: false, udn: netshare::udn_for("addon-remote-test"), covers: None };
+    let server = remote::Server::start(cfg, hub.clone()).unwrap();
+    let base = format!("http://127.0.0.1:{}", server.port);
+    let (token, ..) = remote::pair(&base, &hub.new_code(), "My phone", "phone-1").unwrap();
+    // (a player that has not given its add-ons to the server offers none)
+    assert_eq!(remote::addon(&base, &token, "test.remote", &Ask::default()).unwrap_err(), NOT_THERE);
+    assert!(remote::status(&base, &token).unwrap().addons.is_empty());
+    hub.set_addons(addons.bridge.clone());
+    let offered = |open: bool| vec![Offered { id: "test.remote".into(), name: "Test Remote".into(), icon: "microphone".into(), open }];
+    assert_eq!(remote::status(&base, &token).unwrap().addons, offered(false));
+
+    // ---- the picture, made while the app itself does nothing
+    let ask = |input: Vec<Value>, have: &str| Ask { width: 412.0, height: 760.0, language: "ja".into(), input, have: have.into(), ..Default::default() };
+    let get = |a: Ask| remote::addon(&base, &token, "test.remote", &a).unwrap();
+    let texts = |r: &Reply| -> Vec<String> {
+        let shapes = &r.picture.as_ref().unwrap().shapes;
+        let inner = shapes.iter().find_map(|s| if let Shape::Scroll { shapes, .. } = s { Some(shapes) } else { None }).unwrap();
+        shapes.iter().chain(inner).filter_map(|s| if let Shape::Text { text, .. } = s { Some(text.clone()) } else { None }).collect()
+    };
+    let first = get(ask(vec![], ""));
+    let t = texts(&first);
+    assert!(t.contains(&"My phone in ja, closed, playing Noon".to_string()) && t.contains(&"Play Dawn of 3".to_string()), "{t:?}");
+    assert_eq!((first.every, first.picture.as_ref().unwrap().background), (5.0, Some([16, 24, 40, 255])));
+    let shapes = &first.picture.as_ref().unwrap().shapes;
+    assert!(!shapes.iter().any(|s| matches!(s, Shape::Image { .. })), "no file of this computer");
+    let covers = shapes.iter().find_map(|s| if let Shape::Scroll { shapes, .. } = s { shapes.iter().find_map(|s| if let Shape::Cover { song, .. } = s { Some(song.clone()) } else { None }) } else { None });
+    assert_eq!(covers, Some(song_hash("/music/dawn.flac")), "a code, never a path");
+    // the same again is not sent again
+    let again = get(ask(vec![], &first.mark));
+    assert!(again.picture.is_none() && again.mark == first.mark);
+
+    // ---- what the user does there
+    let typed = get(Ask { scroll: vec![("found".into(), 40.0)], ..ask(vec![json::parse(r#"{"key": "words", "value": "dus"}"#).unwrap(), s::moved_json("level", 0.25, false)], &first.mark) });
+    let t = texts(&typed);
+    assert!(t.contains(&"did level 0.25, moved 40".to_string()) && t.contains(&"Play Dusk of 1".to_string()), "{t:?}");
+    assert_eq!(get(ask(vec![s::moved_json("tell", 1.0, false)], "")).notice, "Told on the device");
+    // what is for the player comes to the app: a song to play, its stage
+    get(ask(vec![json::parse(r#"{"key": "pick", "value": true}"#).unwrap(), json::parse(r#"{"key": "open", "value": true}"#).unwrap()], ""));
+    let got = wait(&mut addons, "the song and the stage", |_, h| answer_of(h).is_some() && h.iter().any(|x| matches!(x, Happening::Request { .. })));
+    assert_eq!(s::wish(&answer_of(&got).unwrap().1), Some(Wish::Open));
+    let request = got.iter().find_map(|x| if let Happening::Request { request, .. } = x { Some(request.clone()) } else { None }).unwrap();
+    assert_eq!((request.call.as_str(), request.data.get("path").and_then(Value::as_str)), ("play_song", Some("/music/dusk.flac")));
+    addons.bridge.remotes.set_open("test.remote");
+    assert_eq!(remote::status(&base, &token).unwrap().addons, offered(true));
+    assert!(texts(&get(ask(vec![], ""))).iter().any(|t| t.contains("ja, open, playing")));
+
+    // ---- only for paired devices, while they may control this player, and while it runs
+    assert_eq!(remote::addon(&base, &"0".repeat(64), "test.remote", &Ask::default()).unwrap_err(), remote::NOT_PAIRED);
+    assert_eq!(remote::addon(&base, &token, "test.other", &Ask::default()).unwrap_err(), NOT_THERE);
+    hub.set_control(false);
+    assert_eq!(remote::addon(&base, &token, "test.remote", &Ask::default()).unwrap_err(), remote::NOT_CONTROLLED);
+    hub.set_control(true);
+    addons.set_on("test.remote", false);
+    assert!(remote::status(&base, &token).unwrap().addons.is_empty());
+    assert_eq!(remote::addon(&base, &token, "test.remote", &Ask::default()).unwrap_err(), NOT_THERE);
+    addons.set_on("test.remote", true);
+    wait(&mut addons, "the start again", |a, _| a.status("test.remote") == Status::Running);
+    assert_eq!(remote::status(&base, &token).unwrap().addons, offered(true));
+    addons.shutdown(Duration::from_secs(2));
+    assert!(remote::status(&base, &token).unwrap().addons.is_empty());
+    server.stop();
+}

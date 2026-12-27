@@ -475,6 +475,10 @@ impl Player {
             let location = location.to_string();
             return self.remote_page(ui, pal, &location); // 2.13 (batch 3): a player to control
         }
+        if let Some((addon, location)) = crate::addonremote::is_addon_key(key) {
+            let (addon, location) = (addon.to_string(), location.to_string());
+            return self.addon_remote_page(ui, pal, &addon, &location); // 2.60: the remote of its add-on
+        }
         if let Some(location) = crate::phonesend::is_phone_key(key) {
             let location = location.to_string();
             return self.phone_page(ui, pal, &location); // 2.43: a phone songs are copied to

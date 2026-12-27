@@ -227,6 +227,7 @@ your files; install only add-ons you trust. An add-on can
 * **go over from the song playing to another** at a chosen second while both are heard (2.42);
 * have **a screen of its own over the whole player** while a song plays (2.44), as the Karaoke add-on does: see "A stage"
   below;
+* have **a remote on the user's phone or another computer** (2.60), as the Karaoke add-on does: see "A remote" below;
 * have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
   switch, a choice, and since 2.56 a file, a folder, a colour, a password, a note or a button), saved by the player and
   given to the add-on;
@@ -250,7 +251,8 @@ the C++ runtime statically). An add-on built for Linux is refused by the check, 
 On a phone an add-on follows what is played, controls playback, has its settings in Settings → Add-ons and can
 process the sound, as on a computer; the commands it adds to the songs' menus are offered by the desktop version
 only, because the phone's menus leave out the desktop tools (the user's rule of 2026-12-14), and so are its windows,
-stages, pages and panels. **Install from file…**
+stages, pages and panels. The remote of an add-on that runs on a paired computer opens on the phone too (Android app
+1.16, see "A remote"): the add-on itself stays on the computer. **Install from file…**
 opens the app's own file browser on the phone's storage, Browse add-ons… installs the list's `android-arm64` file,
 and there is no Open add-ons folder button, because the add-ons folder is the app's own storage, which other apps
 cannot open. The check runs in `libaddonprobe.so`, a small program of its own in the APK (Android starts no second
@@ -348,7 +350,8 @@ of the player's own tests.
   ],
   "dsp": false,
   "window": false,
-  "stage": false
+  "stage": false,
+  "remote": false
 }
 ```
 
@@ -370,7 +373,8 @@ answers the `album` message with a scene (see "Scenes"). `window` (2.42, default
 window of its own, which Settings → Add-ons opens with **Open…** (see below). `stage` (2.44, default `false`) set to
 `true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). `icon` (2.52) names what that entry wears, one of the icons listed under "Icons" (`clock`, `flame`, `note`, `sparkle` and `video` before 2.56; without one a microphone, or a note for an add-on that has a page and no screen). `page` and `side` (2.56, default
 `false`) set to `true` say that it has a page of its own, which its entry in the sidebar then opens instead of a stage,
-or a panel beside the pages (see "A page and a panel"). `follows` (2.56) lists what it is told changes of: `library`,
+or a panel beside the pages (see "A page and a panel"). `remote` (2.60, default `false`) set to `true` says that paired
+phones and computers can work it from afar (see "A remote"). `follows` (2.56) lists what it is told changes of: `library`,
 `queue`, `likes`, `playlists`, `history`, `player`, `theme`, `page` and `seek` (see `changed` below). A description that breaks these rules is refused
 at install with the reason.
 
@@ -389,6 +393,7 @@ at install with the reason.
 | `album` | when the user clicks an album's cover (only to the first running add-on with `"scene": true`, on the desktop) | `title`, `artist`, `songs` (the album's songs, in order) |
 | `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`; 2.56, only for a window with `every` or a `picture`: also `size` and `tick`, with `width` and `height`) |
 | `stage` (2.44) | for every picture of its screen while that is open, and when the user closes it | `event` (`frame` or `closed`) and the fields under "A stage" |
+| `remote` (2.60) | when a paired phone or computer shows its remote: for each picture there, with what the user did | the fields under "A remote" |
 | `input` (2.42) | when the user does something in its window or on its screen | `key` (the control's), `value` (below), `moving` (2.47, only of a `slider` in a picture: `true` while it is dragged), `in` (2.56: `page`, `side` or `settings`, when it was not in the window or on the stage) |
 | `idle` (2.52) | when a song has played for as long as the add-on asked with `idle_after` and nobody has touched the player (see "A stage that comes by itself") | `seconds` (those it asked for) |
 | `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
@@ -665,6 +670,57 @@ Three fields of the `stage` are for a picture that stays for a long time:
 | `every` | the seconds until the next picture is asked for (0 to 60; without it, at once). A touch, another song, a pause or another size of the window asks sooner. A video in the `background` goes on by itself in between |
 | `awake` | `true`: the display does not switch itself off, and the screen saver stays away, while a song plays |
 | `pointer` | `false`: the pointer is not shown over the picture |
+
+### A remote (2.60)
+
+A remote is a screen of the add-on's on a paired phone or another computer, with which the user works the add-on on the
+computer it runs on: with the Karaoke add-on they choose and reserve songs, change the key and skip an instrumental part
+while the lyrics are on the computer. `"remote": true` in the description says that the add-on has one. Nothing is
+installed on the phone: the add-on runs on the computer only, and draws there what the phone shows.
+
+The user opens it in the Android app and in another computer's player (on the Network page and, while that computer's
+library is in use, on the Library page), and in any browser on the page that **Settings → Network → Let paired computers
+control this player** names, where a row above the player's own buttons names it. Only devices that were paired with the
+code can open it, and only while that setting is on.
+
+For each picture the add-on is sent
+
+`{"type": "remote", "device": {"id": "3f…", "name": "Pixel 8"}, "width": 412, "height": 780, "language": "en", "open": true, "song": {…}, "state": "playing", "position": 61.52, "duration": 243.1, "input": [{"key": "up", "value": true}], "scroll": {"songs": 320}, "songs": {…}}`
+
+| Field | |
+| --- | --- |
+| `device` | the device that asks: an `id` that stays the same for it and the `name` it was paired under. Several can be open at once, each with a picture of its own |
+| `width`, `height` | the room it has, in points. Draw for a phone (about 360 to 430 wide) and for a computer's window |
+| `language` | the device's language (`en` or `ja`), which may be another than the player's |
+| `open` | whether the add-on's stage is open on the computer now |
+| `song`, `state`, `position`, `duration` | what the player on the computer plays, as in the message `stage` |
+| `input` | what the user did there since the last picture, in order: a list of `key`, `value` and `moving`, as the messages `input` of a stage. Not sent when there is nothing |
+| `scroll`, `songs` | as in the message `stage` ("A screen that is all the add-on's own"): how far each part was moved there, and the songs it asked for with `find`, which are put in before the picture goes to the device |
+
+and answers
+
+```json
+{"remote": {"background": "#0f1429", "every": 1, "notice": "Reserved", "find": {"query": "sea", "from": 0, "count": 40}, "shapes": [
+  {"kind": "button", "key": "up", "x": 16, "y": 60, "w": 120, "h": 48, "round": 24, "fill": "#ffffff20", "tip": "Raise the key"},
+  {"kind": "text", "x": 76, "y": 84, "w": 100, "size": 18, "align": "center", "fill": "#ffffff", "text": "Key +1"}
+]}}
+```
+
+`shapes` are those of a stage. A device draws `rect`, `circle`, `path`, `text`, `words`, `fade`, `cover`, `button`, `slider`,
+`field` and `scroll`; the apps draw `lyric` and `icon` too, which a browser leaves out, and what only the computer can show or do
+is left out everywhere (`image`, `video`, `area` and a `button` with `files`). Nothing of the computer's files is sent but the covers
+of the songs in the picture. `every` (0.2 to 60 seconds, 1 without it) is when the device asks again by itself; it also asks at once
+after every touch, and nothing is sent again that has not changed. `notice` is a short text that shows there for a moment.
+
+Beside `remote` the answer may hold what the answer to an `input` may: `play`, `notice` (then on the computer) and `stage`, whose `true`
+opens the add-on's stage on the computer and brings the player's window up, also when it was minimised. The requests
+(`UmpHost::call`) work on the computer as always.
+
+* Answer within four seconds, or the device is told that the add-on is silent. The add-on is asked in turn with its other
+  messages, so nothing in `handle` may take long.
+* Several devices and the computer's own stage can work the add-on at the same time. Keep what a device looks at (a search, an
+  open card) by its `id`, and everything else in one place for all.
+* A field keeps what is typed in it while its `key` stays the same; give it another key to empty it.
 
 ### Going over to another song (2.42)
 

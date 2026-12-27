@@ -36,6 +36,7 @@ use realhires::json::Value;
 use realhires::tr;
 
 use crate::look::Palette;
+use crate::miniplayer::show_window;
 use crate::player::{ConfirmAction, Player};
 
 /// The child of a check in the GUI tests: this test binary, running only `tests::probe_child`.
@@ -80,6 +81,8 @@ pub struct AddonsUi {
     pub copied: Option<String>,
     /// what was last told about playback (state, path) and when
     told: (String, String, Option<Instant>),
+    /// 2.60: ... and the second it was at
+    told_at: f64,
     /// third batch: Browse add-ons… (`addonbrowser.rs`)
     pub browser: crate::addonbrowser::Browser,
     /// the add-on the browser downloaded and is being checked: the id and name the list gives
@@ -123,6 +126,7 @@ impl Default for AddonsUi {
             notices: VecDeque::new(),
             copied: None,
             told: (String::new(), String::new(), None),
+            told_at: 0.0,
             browser: Default::default(),
             expected: None,
             downloaded: None,
@@ -214,22 +218,35 @@ impl Player {
             Some(n) if n.active => (if self.engine.is_paused() { "paused" } else { "playing" }, n.path.clone()),
             _ => ("stopped", String::new()),
         };
-        let due = self.addons.told.2.is_none_or(|t| t.elapsed() >= Duration::from_secs(1));
-        if state != self.addons.told.0 || path != self.addons.told.1 || (due && state == "playing") {
+        let since = self.addons.told.2.map(|t| t.elapsed());
+        let due = since.is_none_or(|t| t >= Duration::from_secs(1));
+        let position = if path.is_empty() { 0.0 } else { self.engine.position().unwrap_or(0.0) };
+        // (2.60: a jump at once, for the add-ons' remotes)
+        let went = since.filter(|_| state == "playing").map_or(0.0, |t| t.as_secs_f64());
+        let jumped = !path.is_empty() && (position - self.addons.told_at - went).abs() > 0.6;
+        if state != self.addons.told.0 || path != self.addons.told.1 || (due && state == "playing") || jumped {
             let song = if path.is_empty() {
                 Value::Null
             } else {
                 self.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path))
             };
-            let position = if path.is_empty() { 0.0 } else { self.engine.position().unwrap_or(0.0) };
             self.addons.list.playback(state, song, position);
             self.addons.told = (state.to_string(), path, Some(Instant::now()));
+            self.addons.told_at = position;
         }
         self.addons.list.bridge.set_output(&self.scanner.cfg.output_device); // 2.50
+        // 2.60: for the remotes of the add-ons on paired devices
+        self.addons.list.bridge.remotes.set_open(self.addons.stage.as_ref().map_or("", |s| s.addon.as_str()));
         for h in self.addons.list.poll() {
             match h {
                 Happening::Answer { id, name, answer, idle: true, .. } => self.idle_stage_says(&id, &name, &answer), // 2.52
-                Happening::Answer { id, name, answer, update, .. } => self.addon_says(&id, &name, &answer, update),
+                Happening::Answer { id, name, answer, update, afar, .. } => {
+                    self.addon_says(&id, &name, &answer, update);
+                    // 2.60: a paired device opens its screen, which nobody would see in a minimised window
+                    if afar && answer.get("stage").and_then(Value::as_bool) == Some(true) {
+                        show_window(&self.ctx);
+                    }
+                }
                 Happening::Request { name, request } => match request.call.as_str() {
                     "play_pause" => self.toggle_play(),
                     "play" if !self.is_playing() => self.toggle_play(),
@@ -417,6 +434,10 @@ impl Player {
                     }
                     if m.stage && !cfg!(target_os = "android") {
                         ui.label(RichText::new(tr!("Shows a screen of its own over the player while a song plays.")).color(pal.secondary));
+                    }
+                    if m.remote {
+                        // 2.60 (`addonremote.rs`)
+                        ui.label(RichText::new(tr!("Can be worked from a paired phone or computer.")).color(pal.secondary));
                     }
                     if !m.commands.is_empty() {
                         // 2.56: with the keys that run them

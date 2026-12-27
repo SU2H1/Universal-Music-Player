@@ -46,6 +46,13 @@
  *      {"said": <the player's answer>}; "say" answers with what "say" holds; "paint" hands over a
  *      picture "dot" of 2 x 2 pixels, red or ("blue": true) blue; "heard" answers {"heard": [...]}
  *      with the messages of the player since it was asked last, all but these four.
+ *  13  "Test Remote" (id "test.remote", "stage": true, "remote": true, 2.60): its remote on a paired
+ *      device says which device it is on, what plays there, what the device did last and how far
+ *      its list was moved; it has a field ("words"), the first song that matches it in a part that
+ *      scrolls ("found", with the button "pick", which plays it), a slider ("level"), a cover, a
+ *      picture's file (which no device may get) and the buttons "open" (opens the stage on the
+ *      computer), "shut" (closes it) and "tell" (a notice on the device).  Its stage, and its
+ *      command "did", say what a device did last.
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -108,6 +115,10 @@ static const char *INFO =
     " {\"key\": \"password\", \"label\": \"Password\", \"kind\": \"secret\"},"
     " {\"key\": \"music\", \"label\": \"Music\", \"kind\": \"file\"},"
     " {\"key\": \"where\", \"label\": \"Where\", \"kind\": \"folder\"}]}";
+#elif KIND == 13
+static const char *INFO =
+    "{\"id\": \"test.remote\", \"name\": \"Test Remote\", \"version\": \"1.0\", \"stage\": true, \"remote\": true, \"icon\": \"microphone\","
+    " \"commands\": [{\"id\": \"open\", \"title\": \"Open the screen\"}, {\"id\": \"did\", \"title\": \"What was done\"}]}";
 #elif KIND == 8
 static const char *INFO = "{\"id\": \"test.scene\", \"name\": \"Test Scene\", \"version\": \"1.0\", \"scene\": true}";
 #else
@@ -491,6 +502,85 @@ static char *relay(const char *type, const char *message) {
     return NULL;
 }
 
+/* KIND 13: what a device did last on the remote, the words typed there and the song found */
+static char did[400] = "nothing", typed[256] = "", found_song[4096] = "";
+static double slid = 0.5;
+
+static char *remote(const char *type, const char *message) {
+    static char out[20000];
+    char id[64] = "", device[256] = "", language[16] = "", state[32] = "", title[256] = "silence", found[256] = "none", told[64] = "";
+    double total = 0, moved = 0, at_second = 0;
+    const char *does = "";
+    if (strcmp(type, "command") == 0) {
+        text_after(message, "id", id, sizeof id);
+        if (strcmp(id, "open") == 0) return copy_text("{\"stage\": true}");
+        snprintf(out, sizeof out, "{\"notice\": \"%s\"}", did);
+        return copy_text(out);
+    }
+    if (strcmp(type, "stage") == 0) {
+        if (strstr(message, "\"closed\"")) return NULL;
+        snprintf(out, sizeof out,
+                 "{\"stage\": {\"bar\": false, \"shapes\": [{\"kind\": \"text\", \"x\": 40, \"y\": 60, \"w\": 900, \"size\": 24, \"text\": \"A device did: %s\"}]}}", did);
+        return copy_text(out);
+    }
+    if (strcmp(type, "remote") != 0) return NULL;
+    text_after(message, "name", device, sizeof device);
+    text_after(message, "language", language, sizeof language);
+    text_after(message, "state", state, sizeof state);
+    number_after(message, "position", &at_second);
+    if (!strstr(message, "\"song\":null")) text_after(strstr(message, "\"song\":"), "title", title, sizeof title);
+    const char *scroll = strstr(message, "\"scroll\":"), *songs = strstr(message, "\"songs\":");
+    if (scroll) number_after(scroll, "found", &moved);
+    if (songs) number_after(songs, "total", &total);
+    if (songs) found_song[0] = 0;
+    if (total > 0) {
+        path_of(songs, found_song, sizeof found_song);
+        text_after(songs, "title", found, sizeof found);
+    }
+    for (const char *at = strstr(message, "{\"key\":"); at; at = strstr(at + 1, "{\"key\":")) {
+        char key[64] = "", value[256] = "";
+        const char *end = strchr(at, '}');
+        double v = 0;
+        text_after(at, "key", key, sizeof key);
+        const char *its = strstr(at, "\"value\":");
+        if (its && (!end || its < end)) {
+            if (its[8] == '"' || its[9] == '"') text_after(at, "value", value, sizeof value);
+            else if (number_after(at, "value", &v)) snprintf(value, sizeof value, "%.2f", v);
+        }
+        snprintf(did, sizeof did, "%s%s%s", key, value[0] ? " " : "", value);
+        if (strcmp(key, "words") == 0) snprintf(typed, sizeof typed, "%s", value);
+        if (strcmp(key, "level") == 0) slid = v;
+        if (strcmp(key, "open") == 0) does = ", \"stage\": true";
+        if (strcmp(key, "shut") == 0) does = ", \"stage\": false";
+        if (strcmp(key, "tell") == 0) snprintf(told, sizeof told, ", \"notice\": \"Told on the device\"");
+        if (strcmp(key, "pick") == 0 && found_song[0]) {
+            char request[5000];
+            snprintf(request, sizeof request, "{\"call\": \"play_song\", \"path\": \"%s\"}", found_song);
+            ask(request, NULL, 0);
+        }
+    }
+    snprintf(out, sizeof out,
+             "{\"remote\": {\"background\": \"#101828\", \"every\": 5%s, \"find\": {\"query\": \"%s\", \"from\": 0, \"count\": 1}, \"shapes\": ["
+             "{\"kind\": \"text\", \"x\": 16, \"y\": 30, \"w\": 380, \"size\": 16, \"cut\": true, \"text\": \"%s in %s, %s, %s %s\"},"
+             "{\"kind\": \"text\", \"x\": 16, \"y\": 56, \"w\": 380, \"size\": 16, \"text\": \"did %s, moved %.0f\"},"
+             "{\"kind\": \"text\", \"x\": 16, \"y\": 500, \"size\": 16, \"text\": \"at %.0f\"},"
+             "{\"kind\": \"field\", \"key\": \"words\", \"x\": 16, \"y\": 80, \"w\": 380, \"h\": 40, \"size\": 16, \"hint\": \"Type here\"},"
+             "{\"kind\": \"scroll\", \"key\": \"found\", \"x\": 16, \"y\": 140, \"w\": 380, \"h\": 200, \"long\": 900, \"shapes\": ["
+             "{\"kind\": \"button\", \"key\": \"pick\", \"x\": 0, \"y\": 10, \"w\": 380, \"h\": 56, \"round\": 10, \"fill\": \"#ffffff30\"},"
+             "{\"kind\": \"cover\", \"x\": 8, \"y\": 14, \"w\": 48, \"h\": 48, \"round\": 6, \"song\": \"%s\"},"
+             "{\"kind\": \"text\", \"x\": 70, \"y\": 38, \"w\": 300, \"size\": 16, \"cut\": true, \"text\": \"Play %s of %.0f\"}]},"
+             "{\"kind\": \"slider\", \"key\": \"level\", \"x\": 30, \"y\": 380, \"w\": 340, \"h\": 8, \"value\": %.4f},"
+             "{\"kind\": \"image\", \"x\": 0, \"y\": 0, \"w\": 20, \"h\": 20, \"file\": \"/secret/picture.png\"},"
+             "{\"kind\": \"button\", \"key\": \"open\", \"x\": 16, \"y\": 420, \"w\": 110, \"h\": 48, \"round\": 24, \"fill\": \"#3b82f6\"},"
+             "{\"kind\": \"text\", \"x\": 71, \"y\": 444, \"size\": 16, \"align\": \"center\", \"text\": \"Open\"},"
+             "{\"kind\": \"button\", \"key\": \"shut\", \"x\": 140, \"y\": 420, \"w\": 110, \"h\": 48, \"round\": 24, \"fill\": \"#3b82f6\"},"
+             "{\"kind\": \"text\", \"x\": 195, \"y\": 444, \"size\": 16, \"align\": \"center\", \"text\": \"Shut\"},"
+             "{\"kind\": \"button\", \"key\": \"tell\", \"x\": 264, \"y\": 420, \"w\": 110, \"h\": 48, \"round\": 24, \"fill\": \"#3b82f6\"},"
+             "{\"kind\": \"text\", \"x\": 319, \"y\": 444, \"size\": 16, \"align\": \"center\", \"text\": \"Tell\"}]}%s}",
+             told, typed, device, language, strstr(message, "\"open\":true") ? "open" : "closed", state, title, did, moved, at_second, found_song, found, total, slid, does);
+    return copy_text(out);
+}
+
 static char *handle(void *state, const char *message) {
     (void)state;
     char type[64] = "", id[64] = "", title[256];
@@ -510,6 +600,7 @@ static char *handle(void *state, const char *message) {
     if (KIND == 9) return decks(type, message);
     if (KIND == 11) return at_rest(type, message);
     if (KIND == 10) return stage(type, message);
+    if (KIND == 13) return remote(type, message);
     if (strcmp(type, "playback") == 0) {
         char st[32] = "";
         text_after(message, "state", st, sizeof st);

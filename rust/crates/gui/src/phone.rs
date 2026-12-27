@@ -764,8 +764,9 @@ impl Player {
         // tap opens Settings); a page opened from them only its Back; the small player only while
         // a song is loaded
         let root = self.phone_root();
-        // an album's or an artist's page has its Back over the cover at its top
-        let hero = self.phone_hero();
+        // an album's or an artist's page has its Back over the cover at its top, and (2.60) the
+        // remote of an add-on in a bar of its picture's colour
+        let hero = self.phone_hero() || self.on_addon_remote();
         if (!root || skinhead) && !hero {
             egui::Panel::top("phone-top")
                 .exact_size(TOP_BAR)

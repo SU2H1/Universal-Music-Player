@@ -1,0 +1,12 @@
+{
+  "strings": {
+    "That add-on is not running on the other player now. On it, turn it on in Settings → Add-ons.": "そのアドオンは今、相手のプレーヤーで動いていません。相手のプレーヤーの「設定」→「アドオン」でオンにしてください。",
+    "The add-on on the other player did not answer. Try again in a moment.": "相手のプレーヤーのアドオンが応答しませんでした。少し待ってからもう一度お試しください。",
+    "Player": "プレーヤー",
+    "Remote": "リモコン",
+    "{addon} on {name}": "「{name}」の{addon}",
+    "Use this phone as its remote": "このスマートフォンをリモコンとして使う",
+    "Use this computer as its remote": "このコンピュータをリモコンとして使う",
+    "Can be worked from a paired phone or computer.": "ペアリングしたスマートフォンやコンピュータから操作できます。"
+  }
+}

@@ -46,6 +46,13 @@ pub fn id(zoom: f32) -> ViewportId {
     ViewportId::from_hash_of(("mini-player", (zoom * 100.0).round() as i32))
 }
 
+/// Brings the big window up, also from the taskbar.
+pub fn show_window(ctx: &egui::Context) {
+    for c in [ViewportCommand::Visible(true), ViewportCommand::Minimized(false), ViewportCommand::Focus] {
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, c);
+    }
+}
+
 /// What a click or a key in the mini player asks of the player.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ask {
@@ -424,11 +431,7 @@ impl Player {
                 Ask::Previous => self.previous(),
                 Ask::Next => self.next(),
                 Ask::Seek(to) => self.seek(to),
-                Ask::ShowPlayer => {
-                    for c in [ViewportCommand::Visible(true), ViewportCommand::Minimized(false), ViewportCommand::Focus] {
-                        ctx.send_viewport_cmd_to(ViewportId::ROOT, c);
-                    }
-                }
+                Ask::ShowPlayer => show_window(ctx),
                 Ask::Close => {
                     self.toggle_mini();
                     return;

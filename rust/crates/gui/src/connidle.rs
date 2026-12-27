@@ -105,7 +105,9 @@ impl Player {
             self.connlib.rest.quiet = None;
             return;
         };
-        let busy = self.is_playing() || self.engine.on_computer() || self.downloads_from(&c.key) || c.has_unsent();
+        // (2.60: a remote in use needs the connection all the same, however long nobody touches it)
+        let remote = self.on_addon_remote() && !self.connlib.hidden;
+        let busy = self.is_playing() || self.engine.on_computer() || self.downloads_from(&c.key) || c.has_unsent() || remote;
         if busy || shown_again {
             self.connlib.rest.quiet = None;
         }

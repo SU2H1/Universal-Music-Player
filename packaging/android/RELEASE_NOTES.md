@@ -1,9 +1,13 @@
 ## What's new in <version>
 
-Two faults are fixed:
+**Your phone is the remote for Karaoke on your PC.** While somebody sings at the PC, the phone in your hand does the rest:
 
-- **Leave out instrumental songs works with your PC's library.** Songs marked instrumental on the PC still came up in shuffle on the phone, because the phone never learned which songs are marked. With version 2.59.1 or newer on the PC they are left out of shuffle and the mixes, and the **Instrumental** playlist shows them. With an older version on the PC, a marked song that would come next is passed over before it begins. The mark is made on the PC: **⋯ → Mark as Instrumental**, or by the lyrics download when LRCLIB lists the song as instrumental.
-- **Remember where songs were played uses the phone's own location.** Until now the place came from the internet address, which on Wi-Fi is often a city far away. Android asks you once whether the app may know the phone's approximate location. If you do not allow it, everything stays as it was, and **Settings → Playback → Allow Location…** asks again. This matters only while **Remember where songs were played** is on.
+- Change the key, skip an instrumental part, turn the original singer on, off or down, pause, jump in the song, finish and see the score.
+- Look for a song in the PC's library and sing it now, sing it next, or reserve it. The list of reservations shows the songs in their order; move one up or take it out.
+
+**Karaoke** is on the Library page while the PC's library is in use, and in the **⋯** menu beside the PC under **☰ → Network**. Several phones can be used at the same time.
+
+The PC needs version 2.60.0 of the desktop app and Karaoke 1.9.0. You sing into the PC's microphone; Karaoke on the phone itself is not part of this version.
 
 ## Download and install
 

@@ -951,6 +951,8 @@ mod tests {
             pc.breaks.store(0, Ordering::SeqCst);
             assert!(ask(&shelf, "/media/song.flac", None).await.0.starts_with("HTTP/1.1 502 not there"));
             pc.breaks.store(usize::MAX, Ordering::SeqCst);
+            // (slowly, or a busy machine has the whole song there before the door closes)
+            pc.slow.store(2_000, Ordering::SeqCst);
             let (_, mut player) = ask(&shelf, "/media/song.flac", None).await;
             let mut begun = vec![0u8; 1000];
             player.read_exact(&mut begun).await.unwrap();

@@ -4257,3 +4257,30 @@ add-on: "if you have a music video registered, the music video should be playing
 ### Behind Karaoke's notes and lyrics
 
 A video file fills the screen behind Karaoke's notes and lyrics; a video of YouTube gets a place of its own between them, because YouTube forbids drawing anything over its player (the user chose this after both were explained). The player draws a file itself: FFmpeg reads its pictures in a thread, without the sound, no larger than they are shown and at most at 2560 × 1440 behind a stage, with the graphics card's help where it can give it. The picture shown is always the one of the song's second: it jumps with the song, stands while it is paused, and a video that is shorter goes on from its beginning without a gap. A music video that begins with a scene before the song is behind by that scene; nothing looks for where the song begins in it. An add-on asks for this with `"follow": true` in its stage's background, and learns the file from `video_file` in the message for each picture. Until the first picture is there, and when the file cannot be read (the log says why), the song's cover is there out of focus, as before.
+
+## 2.60 and Android 1.16: the remote of an add-on (built on 2026-12-27)
+
+The user on 2026-12-27, about the Karaoke add-on: "Smartphones, other computers can be used as remotes for main computer (IE
+changing pitch of song skil instrumental etc", "Smartphone itself can use karaoke, sing song", and "Be able to reserve next song,
+check list of reservations". This version has the first and the last; Karaoke on the phone itself comes after it.
+
+### Settled while building
+
+- **Any add-on can have a remote**, not only Karaoke: the add-on draws the screen for the device, as it draws its stage, so a new
+  button there needs a new version of the add-on and none of the player or of the phone's app.
+- **Who may use it**: a device that is paired, while the player has **Let paired computers control this player** on. It is part
+  of the same remote as play and pause, also through the pairing by code from any network. There is no separate switch.
+- **Nothing of the computer's files is sent**: songs and covers are named by their code, and pictures and videos of the add-on
+  itself stay out. What the user types and taps goes to the add-on only.
+- **One request at a time** from each device: it says what the user did since the last one and gets the picture back. After a
+  tap it asks again after 0.3 and 1 second, when the tap has taken effect in the player, otherwise as often as the add-on says.
+  A picture that has not changed is not sent again.
+- **What a hand is on stays**: a slider keeps its place for 0.7 seconds after it was let go, a field keeps what is being typed.
+- **Where it is found**: the Library page while that computer's library is in use (this is where a phone that uses the PC's
+  library is most of the time), ⋯ beside the computer on a phone's Network page, and the page of what that player plays. In a
+  phone's browser it is a tab beside Player; the page opens it by itself when the add-on's screen is open on the computer.
+- **The player's window comes up** when a device opens the add-on's screen, also when it was minimised: the words are to be read
+  there.
+- **Karaoke's reservations** belong to the add-on, not to Up Next: Up Next stays the player's queue, and a reserved song is
+  prepared while the one before it is sung.
+- **Older versions**: a player before 2.60 ignores the flag, and a phone before 1.16 does not show the entry.

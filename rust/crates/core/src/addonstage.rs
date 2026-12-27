@@ -162,16 +162,16 @@ pub enum Wish {
     Show(Box<Stage>),
 }
 
-fn number(v: &Value, key: &str) -> f32 {
+pub(crate) fn number(v: &Value, key: &str) -> f32 {
     v.get(key).and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0).clamp(-10_000_000.0, 10_000_000.0) as f32
 }
 
-fn text(v: &Value, key: &str) -> String {
+pub(crate) fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect()
 }
 
 /// `#rrggbb` or `#rrggbbaa`.
-fn colour(v: &Value, key: &str) -> Option<Colour> {
+pub(crate) fn colour(v: &Value, key: &str) -> Option<Colour> {
     let hex = v.get(key).and_then(Value::as_str)?.strip_prefix('#')?;
     if !hex.is_ascii() || !matches!(hex.len(), 6 | 8) {
         return None;
@@ -282,8 +282,6 @@ pub fn wish(answer: &Value) -> Option<Wish> {
     let list = |key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     let back = v.get("background");
     let songs = v.get("songs").map(|s| Songs { key: text(s, "key"), title: text(s, "title") });
-    let whole = |v: &Value, key: &str| v.get(key).and_then(Value::as_f64).filter(|n| *n > 0.0).map_or(0, |n| n as usize);
-    let find = v.get("find").filter(|f| f.as_object().is_some());
     Some(Wish::Show(Box::new(Stage {
         background: Background {
             file: back.and_then(|b| b.get("file")).and_then(Value::as_str).filter(|f| !f.is_empty()).map(str::to_string),
@@ -293,7 +291,7 @@ pub fn wish(answer: &Value) -> Option<Wish> {
         shapes: list("shapes").iter().take(MAX_SHAPES).filter_map(Shape::from_json).collect(),
         controls: list("controls").iter().take(MAX_CONTROLS).filter_map(Control::from_json).collect(),
         songs: songs.filter(|s| !s.key.is_empty()),
-        find: find.map(|f| Find { query: text(f, "query"), from: whole(f, "from"), count: whole(f, "count").min(MAX_FOUND) }),
+        find: find(v),
         bare: v.get("bar").and_then(Value::as_bool) == Some(false),
         hold: v.get("hold").and_then(Value::as_bool).unwrap_or(false),
         every: number(v, "every").clamp(0.0, MAX_EVERY),
@@ -301,6 +299,13 @@ pub fn wish(answer: &Value) -> Option<Wish> {
         no_pointer: v.get("pointer").and_then(Value::as_bool) == Some(false),
         keys: crate::addonwindow::keys(v),
     })))
+}
+
+/// The songs of the library a picture wants (`"find"`).
+pub(crate) fn find(picture: &Value) -> Option<Find> {
+    let f = picture.get("find").filter(|f| f.as_object().is_some())?;
+    let whole = |key: &str| f.get(key).and_then(Value::as_f64).filter(|n| *n > 0.0).map_or(0, |n| n as usize);
+    Some(Find { query: text(f, "query"), from: whole("from"), count: whole("count").min(MAX_FOUND) })
 }
 
 /// The songs an answer asks to be played (`"play"`: a path or a list of them).

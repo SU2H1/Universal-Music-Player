@@ -54,10 +54,34 @@ h2 { font-size: 15px; color: var(--dim); margin: 14px 4px 6px; font-weight: 600;
 .empty { padding: 16px; color: var(--dim); text-align: center; }
 #toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
 #toast.on { opacity: .92; }
+/* 2.60: the remote of an add-on fills the page under the row that chooses it */
+.far header, .far #main { display: none; }
+.far #addons { background: #8883; border-color: transparent; }
+.far #addons button:not(.on) { color: var(--ink); }
+.far #toast { background: #f2f3f5; color: #15171a; bottom: 88px; }
+#far { position: fixed; left: 0; right: 0; bottom: 0; overflow: hidden; }
+#far .s { position: absolute; margin: 0; padding: 0; pointer-events: none; }
+#far .t { white-space: pre; line-height: 1.3; font-weight: 600; }
+#far .key, #far .part { pointer-events: auto; }
+#far .key { touch-action: manipulation; }
+#far .key::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--over); opacity: 0; }
+#far .key:active::after, #far .key:focus-visible::after { opacity: 1; }
+@media (hover: hover) { #far .key:hover::after { opacity: 1; } }
+#far .slide { pointer-events: auto; touch-action: none; cursor: pointer; outline: none; }
+#far .slide i { position: absolute; left: 0; top: 50%; border-radius: 99px; transform: translateY(-50%); }
+#far .slide b { position: absolute; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
+#far input.s { pointer-events: auto; background: none; border: 0; outline: none; font: inherit; font-weight: 600; border-radius: 0; appearance: none; }
+#far input.s::placeholder { color: inherit; opacity: .55; }
+#far .part { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#far .long { position: relative; }
+#far svg.s { left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+#farnote { position: absolute; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; }
 </style>
 </head>
 <body>
 <header><h1 id="player">Universal Music Player</h1><button class="link hidden" id="forget"></button></header>
+<nav class="tabs hidden" id="addons"></nav>
+<section id="far" class="hidden"><div id="picture"></div><div class="card note hidden" id="farnote"></div></section>
 
 <section id="pair" class="card hidden">
   <div style="font-size:20px;font-weight:700" data-t="Pair this phone"></div>
@@ -141,6 +165,8 @@ async function api(method, path, body) {
 }
 
 function showPair(message) {
+  openAddon("");
+  $("addons").classList.add("hidden");
   $("main").classList.add("hidden");
   $("forget").classList.add("hidden");
   $("pair").classList.remove("hidden");
@@ -252,16 +278,16 @@ async function poll() {
   const r = await api("GET", "/status");
   if (gen !== pollGen) return;
   if (r.ok && r.json) {
-    status = r.json; $("error").textContent = ""; showMain(); render();
+    status = r.json; $("error").textContent = ""; showMain(); render(); renderAddons();
   } else if (r.status === 401) {
     delete saved.token; store(); showPair(t("This phone is no longer paired with the player. Pair it again.")); return;
   } else {
     showMain();
     $("error").textContent = r.status === 0 ? t("Not connected to the player. Trying again…") : errorText(r.json, "The other player did not understand the request.");
   }
-  timer = setTimeout(poll, document.hidden ? 5000 : 1000);
+  timer = setTimeout(poll, document.hidden ? 5000 : far.id ? 3000 : 1000);
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); askSoon(); } });
 
 $("playpause").onclick = () => send({ do: "play_pause" });
 $("prev").onclick = () => send({ do: "previous" });
@@ -326,6 +352,244 @@ async function search() {
       ], () => send({ do: "play", codes, start: i, name: q }, t("Playing."))));
     });
     out.append(l);
+  }
+}
+
+// ---- 2.60: the remote of an add-on: a picture that the add-on draws for this screen, asked for
+// with POST /addon/<id>, which also tells what was done on it (docs/components.md, "A remote")
+const far = { id: "", mark: "", every: 1, asking: false, asked: 0, timer: 0, input: [], again: [], scroll: {} };
+let wasOpen = {}, addonsKey = "";
+
+// Player and the add-ons with a remote; the one whose screen opens on the computer opens here too
+function renderAddons() {
+  const list = status.addons || [];
+  const key = JSON.stringify([list.map(a => [a.id, a.name]), far.id]);
+  if (key !== addonsKey) {
+    addonsKey = key;
+    $("addons").replaceChildren(...(list.length ? [["", t("Player")], ...list.map(a => [a.id, a.name])] : []).map(([id, name]) => {
+      const b = document.createElement("button");
+      b.textContent = name; b.classList.toggle("on", id === far.id);
+      b.onclick = () => { saved.addon = id; store(); openAddon(id); };
+      return b;
+    }));
+    $("addons").classList.toggle("hidden", !list.length);
+  }
+  const opened = list.find(a => a.open && !wasOpen[a.id]) || (addonsKey && !far.known && list.find(a => a.id === saved.addon));
+  far.known = true;
+  wasOpen = {};
+  for (const a of list) wasOpen[a.id] = !!a.open;
+  if (opened) openAddon(opened.id);
+  else if (far.id && !list.some(a => a.id === far.id)) openAddon("");
+}
+
+function openAddon(id) {
+  if (id === far.id) return;
+  Object.assign(far, { id, mark: "", every: 1, asked: 0, input: [], again: [], scroll: {} });
+  clearTimeout(far.timer);
+  document.body.classList.toggle("far", !!id);
+  document.documentElement.style.removeProperty("--bg");
+  $("far").classList.toggle("hidden", !id);
+  farNote("");
+  fill($("picture"), []);
+  if (status) renderAddons();
+  farTop();
+  if (id) askAddon(); else if (saved.token) poll();
+}
+function farTop() { $("far").style.top = $("addons").getBoundingClientRect().bottom + 8 + "px"; }
+function farNote(text) { $("farnote").textContent = text; $("farnote").classList.toggle("hidden", !text); }
+
+async function askAddon() {
+  clearTimeout(far.timer);
+  if (!far.id || far.asking || document.hidden) return;
+  const id = far.id, size = $("far").getBoundingClientRect(), input = far.input;
+  far.input = []; far.asking = true; far.asked = Date.now();
+  far.again = far.again.filter(at => at > far.asked);
+  const r = await api("POST", "/addon/" + id, { width: size.width, height: size.height, scroll: far.scroll, input, language: document.documentElement.lang, have: far.mark });
+  far.asking = false;
+  if (id !== far.id) { askAddon(); return; }
+  if (r.status === 401) { delete saved.token; store(); showPair(t("This phone is no longer paired with the player. Pair it again.")); return; }
+  if (r.ok && r.json) {
+    farNote("");
+    far.every = Math.max(0.2, r.json.every || 1);
+    far.mark = r.json.mark || "";
+    if (r.json.shapes) {
+      const back = colour(r.json.background, "#101418"), [red, green, blue] = [1, 3, 5].map(i => parseInt(back.slice(i, i + 2), 16));
+      document.documentElement.style.setProperty("--bg", back);
+      document.documentElement.style.setProperty("--ink", 0.299 * red + 0.587 * green + 0.114 * blue > 140 ? "#000b" : "#fffb");
+      fill($("picture"), r.json.shapes);
+    }
+    if (r.json.notice) toast(r.json.notice);
+  } else {
+    far.every = 2;
+    farNote(r.status === 0 ? t("Not connected to the player. Trying again…") : errorText(r.json, "The other player did not understand the request."));
+  }
+  askSoon();
+}
+// When it is asked next: at once if something was done, a moment later to see what that changed,
+// else as often as the add-on says.
+function askSoon(within) {
+  clearTimeout(far.timer);
+  if (!far.id || far.asking) return;
+  const now = Date.now();
+  const at = far.input.length ? far.asked + 50 : Math.min(now + (within || 1000 * far.every), ...far.again);
+  far.timer = setTimeout(askAddon, Math.max(0, at - now));
+}
+function did(key, value, moving) {
+  // (where a slider passed, and what a field held before, need not be told any more)
+  far.input = far.input.filter(i => i.key !== key || !(i.moving || typeof i.value === "string"));
+  far.input.push(moving ? { key, value, moving } : { key, value });
+  far.again = [300, 1000].map(ms => Date.now() + ms);
+  askSoon();
+}
+addEventListener("resize", () => { if (far.id) { farTop(); askSoon(200); } });
+
+const colour = (c, other) => /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(c || "") ? c : other;
+const num = (n, low, high) => Math.min(high, Math.max(low, Number(n) || 0));
+const px = n => num(n, -1e7, 1e7) + "px";
+const FONT = "-apple-system, \"Segoe UI\", Roboto, \"Hiragino Sans\", \"Noto Sans JP\", sans-serif";
+const ruler = document.createElement("canvas").getContext("2d");
+function shape(tag, cls, s) {
+  const e = document.createElement(tag);
+  e.className = "s " + (cls || "");
+  if (s) lay(e, s);
+  return e;
+}
+function lay(e, s) { Object.assign(e.style, { left: px(s.x), top: px(s.y), width: px(s.w), height: px(s.h), borderRadius: px(s.round) }); }
+const line = s => colour(s.line) ? Math.max(0.5, num(s.thick, 0, 200)) : 0;
+const start = s => s.align === "center" ? 0.5 : s.align === "right" ? 1 : 0;
+
+// what each kind of shape is on this page; what is not here (files, the pointer) is left out
+const DRAWN = {
+  rect(s) { const e = shape("div", "", s), w = line(s); e.style.background = colour(s.fill, "none"); if (w) e.style.boxShadow = `0 0 0 ${w / 2}px ${s.line}, inset 0 0 0 ${w / 2}px ${s.line}`; return e; },
+  circle(s) { const r = num(s.r, 0, 1e5); return DRAWN.rect({ x: s.x - r, y: s.y - r, w: 2 * r, h: 2 * r, round: r, fill: s.fill, line: s.line, thick: s.thick }); },
+  path(s) {
+    const e = document.createElementNS("http:" + "//www.w3.org/2000/svg", "svg"), p = document.createElementNS(e.namespaceURI, colour(s.fill) ? "polygon" : "polyline");
+    e.setAttribute("class", "s");
+    const set = { points: (s.points || []).map(n => num(n, -1e7, 1e7)).join(" "), fill: colour(s.fill, "none"), stroke: colour(s.line, colour(s.fill) ? "none" : "#fff"), "stroke-width": Math.max(0.5, num(s.thick, 0, 200)), "stroke-linejoin": "round", "stroke-linecap": "round" };
+    for (const k in set) p.setAttribute(k, set[k]);
+    e.append(p);
+    return e;
+  },
+  text(s) {
+    const e = shape("div", "t");
+    let size = num(s.size, 4, 400);
+    e.textContent = s.text || "";
+    if (s.w > 0) {
+      ruler.font = `600 ${size}px ${FONT}`;
+      const long = ruler.measureText(e.textContent).width;
+      if (long > s.w && s.cut) Object.assign(e.style, { maxWidth: px(s.w), overflow: "hidden", textOverflow: "ellipsis" });
+      else if (long > s.w) size *= s.w / long;
+    }
+    Object.assign(e.style, { left: px(s.x), top: px(s.y), fontSize: px(size), color: colour(s.fill, "#fff"), transform: `translate(${-100 * start(s)}%, -50%)` });
+    return e;
+  },
+  words(s) {
+    const e = shape("div", "");
+    e.textContent = s.text || "";
+    Object.assign(e.style, { left: px(s.x - start(s) * num(s.w, 0, 1e7)), top: px(s.y), width: s.w > 0 ? px(s.w) : "max-content", fontSize: px(num(s.size, 4, 400)), fontWeight: s.bold ? 600 : 400, lineHeight: 1.3, color: colour(s.fill, "#fff"), textAlign: ["left", "center", "right"][2 * start(s)], whiteSpace: "pre-wrap", overflowWrap: "anywhere", overflow: "hidden", display: "-webkit-box", webkitBoxOrient: "vertical", webkitLineClamp: s.lines ? num(s.lines, 1, 1000) : "none", transform: s.turn ? `rotate(${num(s.turn, -360, 360)}deg)` : "" });
+    return e;
+  },
+  fade(s) { const e = shape("div", "", s); e.style.background = `linear-gradient(${s.across ? "90deg" : "180deg"}, ${colour(s.from, "#0000")}, ${colour(s.to, "#0000")})`; return e; },
+  cover(s) {
+    const e = shape("div", "", s);
+    e.style.background = "#8883 center/cover no-repeat";
+    if (/^[0-9a-f]{8,64}$/i.test(s.song || "")) {
+      const small = Math.max(s.w, s.h) * (window.devicePixelRatio || 1) <= 180;
+      e.dataset.cover = "/cover/" + s.song + ".png" + (small ? "?small=1" : "");
+      if (covers.has(e.dataset.cover)) coverOn(e); else inSight.observe(e);
+    }
+    return e;
+  },
+};
+// what the user works with stays the same element from picture to picture, so that a field keeps
+// what is typed, a slider the finger and a part its place
+const WORKED = {
+  button: [s => { const e = shape("button", "key"); e.onclick = () => did(s.key, true); return e; },
+    (e, s) => { lay(e, s); e.style.background = colour(s.fill, "none"); e.style.setProperty("--over", colour(s.over, "#ffffff1c")); e.setAttribute("aria-label", s.tip || ""); }],
+  slider: [s => {
+    const e = shape("div", "slide");
+    e.append(document.createElement("i"), document.createElement("i"), document.createElement("b"));
+    e.tabIndex = 0; e.setAttribute("role", "slider"); e.setAttribute("aria-valuemin", 0); e.setAttribute("aria-valuemax", 100);
+    const to = (at, moving) => { e.at = num(at, 0, 1); e.until = Date.now() + (moving ? 1e9 : 700); slide(e); did(s.key, e.at, moving); };
+    const here = ev => { const r = e.getBoundingClientRect(); return (ev.clientX - r.left) / Math.max(1, r.width); };
+    e.onpointerdown = ev => { e.setPointerCapture(ev.pointerId); e.held = true; to(here(ev), true); };
+    e.onpointermove = ev => { if (e.held) to(here(ev), true); };
+    e.onpointerup = e.onpointercancel = () => { if (e.held) { e.held = false; to(e.at, false); } };
+    e.onkeydown = ev => { const by = { ArrowLeft: -0.05, ArrowDown: -0.05, ArrowRight: 0.05, ArrowUp: 0.05 }[ev.key]; if (by) { ev.preventDefault(); to(e.at + by, false); } };
+    return e;
+  }, (e, s) => {
+    // (easier to hit than the line is thick)
+    const more = Math.max(0, (40 - s.h) / 2);
+    Object.assign(e.style, { left: px(s.x), top: px(s.y - more), width: px(s.w), height: px(s.h + 2 * more) });
+    e.setAttribute("aria-label", s.tip || "");
+    e.shape = s;
+    if (!e.until || Date.now() > e.until) e.at = num(s.value, 0, 1);
+    slide(e);
+  }],
+  field: [s => {
+    const e = shape("input", "");
+    e.type = "text"; e.autocomplete = "off"; e.enterKeyHint = "search"; e.value = s.value || "";
+    e.oninput = () => did(s.key, e.value);
+    e.onkeydown = ev => { if (ev.key === "Enter") e.blur(); };
+    return e;
+  }, (e, s) => { lay(e, s); e.style.fontSize = px(Math.max(16, num(s.size, 4, 400))); e.style.color = colour(s.fill, "#fff"); e.placeholder = s.hint || ""; }],
+  scroll: [s => {
+    const e = shape("div", "part"), long = document.createElement("div");
+    long.className = "long"; e.append(long);
+    e.onscroll = () => { far.scroll[s.key] = e.scrollTop; if (Date.now() - far.asked > 150) askSoon(100); else askSoon(150); };
+    return e;
+  }, (e, s) => { lay(e, s); e.firstChild.style.height = px(s.long); fill(e.firstChild, s.shapes || []); }],
+};
+function slide(e) {
+  const [back, done, knob] = e.children, s = e.shape, h = Math.max(2, s.h), size = 2 * num(s.h * 1.25, 5, 12);
+  Object.assign(back.style, { width: "100%", height: px(h), background: colour(s.back, "#ffffff40") });
+  Object.assign(done.style, { width: 100 * e.at + "%", height: px(h), background: colour(s.fill, "#fff") });
+  Object.assign(knob.style, { left: 100 * e.at + "%", width: px(size), height: px(size), background: colour(s.fill, "#fff") });
+  e.setAttribute("aria-valuenow", Math.round(100 * e.at));
+}
+
+// Draws `shapes` in `parent`: what is the same as in its last picture stays as it is.
+function fill(parent, shapes) {
+  const had = parent.drawn || new Map(), now = new Map();
+  for (const s of shapes) {
+    const worked = Object.hasOwn(WORKED, s.kind) && WORKED[s.kind];
+    if (!worked && !Object.hasOwn(DRAWN, s.kind)) continue;
+    let name = worked ? s.kind + " " + s.key : JSON.stringify(s);
+    while (now.has(name)) name += "+";
+    const e = had.get(name) || (worked ? worked[0](s) : DRAWN[s.kind](s));
+    now.set(name, e);
+    if (worked) worked[1](e, s);
+  }
+  for (const [name, e] of had) if (now.get(name) !== e) e.remove();
+  let at = parent.firstChild;
+  for (const e of now.values()) { if (e === at) at = at.nextSibling; else parent.insertBefore(e, at); }
+  parent.drawn = now;
+}
+
+// the covers of the songs in sight, three at a time ("" in `covers`: there is none)
+const covers = new Map();
+let wanted = [], fetching = 0;
+const inSight = new IntersectionObserver(seen => { for (const s of seen) if (s.isIntersecting) { inSight.unobserve(s.target); wanted.push(s.target); } fetchCovers(); }, { rootMargin: "120px" });
+function coverOn(e) { const url = covers.get(e.dataset.cover); if (url) e.style.backgroundImage = "url(\"" + url + "\")"; }
+async function fetchCovers() {
+  while (fetching < 3 && wanted.length) {
+    const e = wanted.pop(), path = e.dataset.cover;
+    if (!e.isConnected) continue;
+    if (covers.has(path)) { coverOn(e); continue; }
+    fetching++;
+    try {
+      const r = await fetch(path, { headers: { "Authorization": "Bearer " + saved.token }, cache: "no-store" });
+      if (r.ok || r.status === 404) covers.set(path, r.ok ? URL.createObjectURL(await r.blob()) : "");
+      for (const x of document.querySelectorAll("#far [data-cover]")) if (x.dataset.cover === path) coverOn(x);
+    } catch (err) { setTimeout(() => { if (e.isConnected) inSight.observe(e); }, 2000); }
+    fetching--;
+  }
+  // (those shown now are kept, and so many others)
+  for (const [path, url] of covers) {
+    if (covers.size <= 300) break;
+    if ([...document.querySelectorAll("#far [data-cover]")].some(x => x.dataset.cover === path)) continue;
+    if (url) URL.revokeObjectURL(url);
+    covers.delete(path);
   }
 }
 
