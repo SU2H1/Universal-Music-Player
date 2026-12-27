@@ -299,6 +299,34 @@ pub fn activity_ptr() -> Option<*mut std::ffi::c_void> {
     APP.get().map(|a| a.activity_as_ptr()).filter(|p| !p.is_null())
 }
 
+/// Android 1.15.1: where the phone is, as Android knows it (`Where.java`), for `places.rs`.
+pub struct Whereabouts;
+
+impl crate::places::OwnPlace for Whereabouts {
+    fn allowed(&self) -> bool {
+        with_activity(|env, activity| env.call_method(activity, jni::jni_str!("placeAllowed"), jni::jni_sig!("()Z"), &[])?.z()).unwrap_or(false)
+    }
+
+    fn ask(&self, how: crate::places::Ask) {
+        let how = jni::objects::JValue::Int(how as i32);
+        if let Err(e) = with_activity(|env, activity| env.call_method(activity, jni::jni_str!("askPlace"), jni::jni_sig!("(I)V"), &[how]).map(|_| ())) {
+            realhires::applog::warning("android", &format!("Could not ask for the phone's location: {e}"));
+        }
+    }
+
+    fn now(&self) -> String {
+        let told = with_activity(|env, activity| {
+            let value = env.call_method(activity, jni::jni_str!("placeNow"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+            let value = env.cast_local::<jni::objects::JString>(value)?;
+            value.try_to_string(env)
+        });
+        told.unwrap_or_else(|e| {
+            realhires::applog::warning("android", &format!("Could not ask where the phone is: {e}"));
+            "none".into()
+        })
+    }
+}
+
 /// Runs `f` with the JNI environment and the activity (`UmpActivity`, `activity_ptr()`).
 pub fn with_activity<T>(
     f: impl FnOnce(&mut jni::Env, &jni::objects::JObject) -> Result<T, jni::errors::Error>,

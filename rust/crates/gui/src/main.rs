@@ -312,6 +312,10 @@ mod taskbar;
 mod songslike; // Android 1.15.0: a song of Home and the songs that go with it
 #[cfg(test)]
 mod songslike115; // ... the tests
+#[cfg(test)]
+mod conninstr1151; // 2.59.1 / Android 1.15.1: a computer's songs marked instrumental, on the phone
+#[cfg(test)]
+mod ownplace1151; // Android 1.15.1: where the phone itself is
 mod shuffletaste; // 2.39: what shuffle knows about the listener
 #[cfg(test)]
 mod learn240;

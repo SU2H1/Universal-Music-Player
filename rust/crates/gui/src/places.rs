@@ -6,13 +6,14 @@
 //! Playback shows under the location service, the place of each play in the day list
 //! of the Your Stats calendar, Your Stats' "Places" part, and a place's page with the
 //! songs played there.  Nothing is asked while `play_location` is off, which it is
-//! until the user turns it on.
+//! until the user turns it on.  On the phone (Android 1.15.1) the place is where the phone
+//! itself is, once the user allowed it its approximate location (`OwnPlace`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, Painter, Rect, RichText, Sense, Ui};
 use realhires::i18n::tr_text;
@@ -29,6 +30,44 @@ use crate::player::{plural, ConfirmAction, Page, Player};
 pub const ROW_H: f32 = 30.0;
 pub const HEAD_H: f32 = 26.0;
 
+/// Android 1.15.1: how often the phone is asked where it is (while music plays and the app is
+/// shown), and how long its last place counts when it cannot tell.
+const OWN_REFRESH_S: f64 = 15.0 * 60.0;
+const OWN_KEPT_S: f64 = 2.0 * 3600.0;
+
+/// Android 1.15.1: when Android's question for the location is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ask {
+    /// unless it was shown before
+    Once = 0,
+    /// as long as Android still shows it
+    Again = 1,
+    /// ... else the app's page of the system's settings
+    Surely = 2,
+}
+
+/// Android 1.15.1 (the user's report of 2026-12-27, "The location gets the main pc's location
+/// instead of phones"; the internet address of a home's Wi-Fi stands for a city far away, and is
+/// the same for every device on it): the phone's own approximate location (`android::Whereabouts`;
+/// the tests have their own).
+pub trait OwnPlace: Send + Sync {
+    /// whether the user allowed it
+    fn allowed(&self) -> bool;
+    fn ask(&self, how: Ask);
+    /// waited for in a thread: what `places::parse_own()` reads
+    fn now(&self) -> String;
+}
+
+#[cfg(target_os = "android")]
+fn own_place() -> Option<Arc<dyn OwnPlace>> {
+    Some(Arc::new(crate::android::Whereabouts))
+}
+
+#[cfg(not(target_os = "android"))]
+fn own_place() -> Option<Arc<dyn OwnPlace>> {
+    None
+}
+
 /// A lookup's answer: (generation, the client back, place, error text).
 type Answer = (u64, GeoClient, Option<Place>, String);
 
@@ -42,6 +81,12 @@ pub struct PlacesState {
     rx: Option<Receiver<Answer>>,
     /// set when the app closes
     pub stop: Arc<AtomicBool>,
+    /// Android 1.15.1: where the phone itself is (None on a computer), whether the user allowed it
+    /// (None: not looked at yet), when that was looked at last, and whether this run asked for it
+    pub own: Option<Arc<dyn OwnPlace>>,
+    own_allowed: Option<bool>,
+    own_seen: Option<Instant>,
+    own_asked: bool,
     /// the period's places for Your Stats (period, history generation, rows)
     rows: Option<(String, u64, Vec<PlaceRow>)>,
     /// the last name of each place shown (a place's page keeps it when another period has no plays there)
@@ -62,6 +107,10 @@ impl Default for PlacesState {
             gen: 0,
             rx: None,
             stop: Arc::new(AtomicBool::new(false)),
+            own: own_place(),
+            own_allowed: None,
+            own_seen: None,
+            own_asked: false,
             rows: None,
             names: HashMap::new(),
             hits: vec![],
@@ -120,7 +169,12 @@ impl Player {
                     self.places.rx = None;
                     let server = places::normalize_server(&self.scanner.cfg.location_server);
                     if gen == self.places.gen {
-                        self.places.cache.finish(place, &error, wall_clock());
+                        let c = &mut self.places.cache;
+                        // (a phone without a signal for a moment is still about where it was)
+                        let kept = c.place.take().filter(|_| place.is_none() && self.places.own_allowed == Some(true));
+                        let kept = kept.filter(|_| c.looked_up.is_some_and(|t| wall_clock() - t < OWN_KEPT_S));
+                        c.finish(place, &error, wall_clock());
+                        c.place = c.place.take().or(kept);
                     }
                     // the same service keeps its client (and its Retry-After)
                     if client.server == server && self.places.client.is_none() {
@@ -141,11 +195,39 @@ impl Player {
             return;
         }
         let playing = self.is_playing();
+        let mut refresh = places::REFRESH_S;
+        if self.places.own.is_some() {
+            // Android tells an app in the background nothing: the last place stands until then
+            if self.ctx.input(|i| i.viewport().visible()) == Some(false) {
+                return;
+            }
+            if self.own_place_allowed(playing) {
+                refresh = OWN_REFRESH_S;
+            }
+        }
         let cache = self.places.cache.clone();
         let Some(client) = self.place_client() else { return };
-        if cache.due(client.now(), playing, client.not_before) {
+        if cache.due_every(refresh, client.now(), playing, client.not_before) {
             self.lookup_place();
         }
+    }
+
+    /// Android 1.15.1: whether the phone may tell where it is, looked at once a second; the place is
+    /// looked up anew when the answer changed.  Asks for it once, when music plays.
+    fn own_place_allowed(&mut self, playing: bool) -> bool {
+        let Some(own) = self.places.own.clone() else { return false };
+        if self.places.own_seen.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.places.own_seen = Some(Instant::now());
+            let now = own.allowed();
+            if self.places.own_allowed.replace(now).is_some_and(|before| before != now) {
+                self.places.gen += 1;
+                self.places.cache.reset();
+            }
+            if !now && playing && !std::mem::replace(&mut self.places.own_asked, true) {
+                own.ask(Ask::Once);
+            }
+        }
+        self.places.own_allowed == Some(true)
     }
 
     /// Ask the location service now, in a thread (one lookup at a time).
@@ -160,10 +242,17 @@ impl Player {
         let (tx, rx) = mpsc::channel();
         let gen = self.places.gen;
         let ctx = self.ctx.clone();
+        let own = self.places.own.clone().filter(|_| self.places.own_allowed == Some(true));
         std::thread::Builder::new()
             .name("place lookup".into())
             .spawn(move || {
-                let (place, error) = places::lookup_now(&mut client);
+                let (place, error) = match own {
+                    Some(own) => match places::parse_own(&own.now()) {
+                        Ok(place) => (Some(place), String::new()),
+                        Err(e) => (None, e),
+                    },
+                    None => places::lookup_now(&mut client),
+                };
                 let _ = tx.send((gen, client, place, error));
                 ctx.request_repaint();
             })
@@ -196,6 +285,9 @@ impl Player {
             self.places.client = None;
         }
         if new.play_location {
+            if let Some(own) = self.places.own.clone().filter(|own| !old.play_location && !own.allowed()) {
+                own.ask(Ask::Again); // Android 1.15.1
+            }
             self.places_tick();
         }
     }
@@ -229,6 +321,25 @@ impl Player {
     pub fn place_note(&self) -> String {
         let server = places::normalize_server(&self.scanner.cfg.location_server);
         let host = places::host_of(&server);
+        if self.places.own.is_some() {
+            return if self.places.own_allowed == Some(true) {
+                tr!(
+                    "What is used: this phone's approximate location, asked of Android while the app is open, at most \
+                     every 15 minutes while music plays. Android finds the name of the town, on most phones with a \
+                     service of Google; no song, path or tag is sent. The place is kept with each play, on this phone \
+                     or, for a song of a computer's library, on that computer."
+                )
+                .to_string()
+            } else {
+                tr!(
+                    "What is sent: one request to {host}, with the app's name, when the app starts and at most every 2 \
+                     hours while music plays. The service sees this phone's IP address; no song, path or tag is sent. \
+                     The place is kept with each play, on this phone or, for a song of a computer's library, on that \
+                     computer.",
+                    host = host
+                )
+            };
+        }
         if server.to_lowercase().starts_with("https:") {
             tr!(
                 "What is sent: one HTTPS request to {host}, with the app's name, when the app starts and at most every 2 \
@@ -287,6 +398,17 @@ impl Player {
         ui.add(egui::Label::new(RichText::new(self.place_note()).color(pal.secondary)).wrap());
         ui.add_space(6.0);
         ui.add(egui::Label::new(RichText::new(self.place_status()).color(pal.text)).wrap());
+        if let Some(own) = self.places.own.clone().filter(|_| self.scanner.cfg.play_location && self.places.own_allowed == Some(false)) {
+            // Android 1.15.1
+            ui.add_space(6.0);
+            let text = tr!("This is where the phone's internet connection is registered, which can be far from where the phone is. Allow the phone's own location to have the right place.");
+            ui.add(egui::Label::new(RichText::new(text).color(pal.secondary)).wrap());
+            ui.add_space(4.0);
+            if ui.button(tr!("Allow Location…")).clicked() {
+                own.ask(Ask::Surely);
+            }
+            ui.ctx().request_repaint_after(Duration::from_secs(1)); // (the answer to Android's question)
+        }
         ui.add_space(6.0);
         let n = self.history.as_ref().map(|h| h.places_count()).unwrap_or(0);
         ui.horizontal_wrapped(|ui| {
@@ -419,7 +541,6 @@ pub fn stop(state: &PlacesState) {
 mod tests {
     use std::io::{Read, Write};
     use std::sync::Mutex;
-    use std::time::Instant;
 
     use super::*;
     use realhires::{i18n, musiclib, playerstate};

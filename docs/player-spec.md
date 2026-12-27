@@ -4163,6 +4163,18 @@ which turned out to be what makes it fast enough on their residence's network.
   gives way to "Songs in this list"; the kinds that are about the song (genre, artist, album) stay. The songs played last
   on the other layouts' Home follow it. Lists stay lists: the Recently Played page, My Library's Recently Played Songs and
   Forgotten Favourites play from the song tapped, as before. The desktop has no such grid.
+- **The PC's instrumental songs** (2.59.1 and Android 1.15.1, "I selected no instrumentals for shuffle but I got it via apk
+  accessing windows, is it the file's fault or a bug"): Leave out instrumental songs is this device's setting and holds for
+  the songs of whichever library is in use, so the PC tells which of its songs are marked. The app does not listen for
+  singing: a song without the mark is not left out. The marks are read on the PC only once a device uses its library. A song
+  the user picks plays, and so does the first song of a shuffle when the PC is too old to tell the marks. Marking a PC's
+  song stays on the PC ("No need to edit meta data from phone").
+- **The phone's own place** (Android 1.15.1, "The location gets the main pc's location instead of phones"): what the user
+  saw was the city their home's internet address is registered in, which the PC shows too. Android's approximate location is
+  enough for a town, so the precise one is not asked for. The question comes once by itself while the setting is on and music
+  plays, and again only when the user turns the setting on or taps Allow Location…. No location in the background, which
+  would need a permission of its own: with the screen off the last place stands. Refused, everything is as before, and the
+  page says that the place may be far off. The desktop keeps the internet address.
 - **The mood of a PC's song when the PC is older** (Android 1.12.1, "Meta data view via smartphone displays mood not
   analysed yet"): a PC older than 2.58 does not tell its moods, so the phone cannot know whether a song was analysed. It
   names the version the PC needs and does not say that the song was not analysed.
