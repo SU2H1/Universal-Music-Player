@@ -879,10 +879,12 @@ mod tests {
                 now > 0 && sent.1.elapsed() > Duration::from_millis(500)
             })
             .await;
-            assert!((5 * MB..16 * MB).contains(&sent.0), "{}", sent.0);
+            // (a player that takes its first bytes slower than they come was still at the start when
+            // the window was full, and it is filled up again only once half of it is used)
+            assert!((4 * MB..16 * MB).contains(&sent.0), "{}", sent.0);
             // (when the connection took more after the window was full once, it was filled up again)
             let before = pc.asked();
-            assert!(before[0] == 0 && before[1..].iter().all(|a| *a > 4 * MB as u64 && *a < 16 * MB as u64), "{before:?}");
+            assert!(before[0] == 0 && before[1..].iter().all(|a| *a >= 4 * MB as u64 && *a < 16 * MB as u64), "{before:?}");
             // the user moves on in the song: it is loaded from there, not up to there
             drop(player);
             let (head, player) = ask(&shelf, "/media/song.flac", Some(&format!("{}-", 17 * MB))).await;
