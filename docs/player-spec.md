@@ -4284,3 +4284,36 @@ check list of reservations". This version has the first and the last; Karaoke on
 - **Karaoke's reservations** belong to the add-on, not to Up Next: Up Next stays the player's queue, and a reserved song is
   prepared while the one before it is sung.
 - **Older versions**: a player before 2.60 ignores the flag, and a phone before 1.16 does not show the entry.
+
+## Android 1.17: an add-on's screen on the phone, for Karaoke (built on 2026-12-27)
+
+The other half of the user's ask of 2026-12-27 (see "2.60 and Android 1.16"): "Smartphone itself can use karaoke, sing song".
+Karaoke 1.10.0 runs on the phone by itself, without a computer, and hears the singing with the phone's microphone. The app's part
+is an add-on that says it is made for a phone too.
+
+### Settled while building
+
+- **Only an add-on that says so** (`"phone": true`) has its screen on a phone: a stage made for a window of 1,000 points is of no
+  use at 400. Its entry is on the Library page, as on the desktop, and in Settings → Add-ons. The user's rule of 2026-12-14 stays:
+  no menu of a phone has a line of an add-on, so a song is chosen in Karaoke itself.
+- **The microphone is asked for when it is needed**, with Android's own question, when a song is about to be sung, once. After a
+  "no" the song can be sung without a score, and a button on the screen asks again; when Android no longer shows its question, the
+  button opens the app's page of the system's settings. The app itself records nothing and has no use for the permission without
+  such an add-on. The add-on opens the microphone in its own library: the player only answers whether it may.
+- **Nobody is listened to unseen**: a stage is asked for no picture while another app is shown or the display is off, and Karaoke
+  closes the microphone 2 seconds later. It opens it again when the screen is back.
+- **No headphones are needed.** A phone's microphone hears the song from the phone's own loudspeaker, often louder than the voice.
+  Android's own echo canceller is made for calls and is not used by the sound library the add-on has, so Karaoke has one of its
+  own: it knows what the player played to the sample and learns how that arrives at the microphone. In simulated rooms and
+  loudspeakers with ten recorded songs the same singing got 94 points with headphones, 93 with the song as loud as the voice, 91
+  with the song 10 dB louder and 84 with it 20 dB louder, and nobody singing got none; without it, 56 at 10 dB.
+- **One's own voice is not played back** on a phone: from its loudspeaker it would howl, and the library that opens the outputs
+  cannot name them there. There is no picture or video of one's own behind the words either.
+- **The back gesture** goes one step back in Karaoke (from a sheet to the page, from the song to the list) and leaves it from the
+  list.
+- **The display stays on** while a song is prepared or sung and while a score or the next song's countdown is shown, not on the
+  list and not while the song is paused.
+- **Another computer's songs** can be sung on the phone while that library is in use: the song comes through the same address as
+  for playing, its lyrics are asked of that computer.
+- **Older apps**: one before 1.17 would install Karaoke and have no way to open it. The list of add-ons therefore names the app's
+  version in the key of the phone's file, which older apps do not know, so they say that the add-on is not made for them.

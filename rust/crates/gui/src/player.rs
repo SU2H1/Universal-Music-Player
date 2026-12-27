@@ -4067,8 +4067,10 @@ impl Player {
         crate::phone::phone_scrolling(&ctx, crate::phone::is_phone(&ctx)); // APK 1.2: stiff ends, thin bars
         // (APK 1.2: the full-screen player in place, unless Up Next moves it this frame, `phonequeue.rs`)
         ctx.set_transform_layer(egui::LayerId::background(), egui::emath::TSTransform::IDENTITY);
-        let pull = if crate::phone::is_phone(&ctx) && self.full_screen.is_some() { self.player_pull(&ctx) } else { 0.0 };
-        let slide = if crate::phone::is_phone(&ctx) { self.player_slide(&ctx) } else { None };
+        // (Android 1.17: not while an add-on's screen covers it: a finger there is that screen's)
+        let moves = crate::phone::is_phone(&ctx) && self.addons.stage.is_none();
+        let pull = if moves && self.full_screen.is_some() { self.player_pull(&ctx) } else { 0.0 };
+        let slide = if moves { self.player_slide(&ctx) } else { None };
         let slide = slide.or_else(|| (pull > 0.0).then(|| pull / ctx.viewport_rect().height().max(1.0)));
         if self.addons.stage.is_some() {
             crate::addonstage::stage_ui(self, ui, &pal); // an add-on's stage covers the window

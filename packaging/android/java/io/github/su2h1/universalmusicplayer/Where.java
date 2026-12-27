@@ -1,22 +1,16 @@
 package io.github.su2h1.universalmusicplayer;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.location.Address;
 import android.location.Geocoder;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 
 import java.io.IOException;
 import java.util.List;
@@ -35,7 +29,7 @@ import java.util.function.Consumer;
  * own. Android's Geocoder names the town.
  */
 final class Where {
-    private static final String PERMISSION = Manifest.permission.ACCESS_COARSE_LOCATION;
+    static final String PERMISSION = Manifest.permission.ACCESS_COARSE_LOCATION;
     /** How old a location Android knows already may be to be taken instead of finding a new one. */
     private static final long FRESH_MS = 10 * 60 * 1000L;
     /** ... and when no new one is found. */
@@ -46,36 +40,13 @@ final class Where {
     private Where() {
     }
 
-    static boolean allowed(Context c) {
-        return c.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    /**
-     * Android's question whether the app may know the approximate location. {@code how}: 0 only if it
-     * was never asked before, 1 if Android still shows the question, 2 as 1, else the app's page of
-     * the system's settings (Android shows the question no more once it was refused twice).
-     */
-    static void ask(Activity a, int how) {
-        SharedPreferences kept = a.getSharedPreferences("where", Context.MODE_PRIVATE);
-        boolean before = kept.getBoolean("asked", false);
-        if (allowed(a) || (how == 0 && before)) {
-            return;
-        }
-        if (!before || a.shouldShowRequestPermissionRationale(PERMISSION)) {
-            kept.edit().putBoolean("asked", true).apply();
-            a.requestPermissions(new String[] {PERMISSION}, 10);
-        } else if (how == 2) {
-            a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", a.getPackageName(), null)));
-        }
-    }
-
     /**
      * The place, waited for (never on the main thread): the lines "ok", city, region, country, country
      * code, latitude, longitude; or one line that says why there is none: "denied", "off", "none" (no
      * location was found), "unnamed" (nothing could name it).
      */
     static String now(Context c) {
-        if (!allowed(c)) {
+        if (!Ask.allowed(c, PERMISSION)) {
             return "denied";
         }
         LocationManager lm = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);

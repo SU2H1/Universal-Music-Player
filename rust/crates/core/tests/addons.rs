@@ -46,7 +46,7 @@ fn the_description_is_checked() {
             "settings": [{"key": "n", "label": "N", "kind": "number", "default": 50, "min": 1, "max": 9},
                          {"key": "c", "label": "C", "kind": "choice", "choices": ["x", "y"], "default": "z"},
                          {"key": "t", "label": "T", "kind": "toggle", "default": true}],
-            "dsp": true, "scene": true, "icon": "flame"}"#,
+            "dsp": true, "scene": true, "icon": "flame", "phone": true}"#,
     )
     .unwrap();
     // 2.52: the icon stays in the app's own list of add-ons
@@ -54,7 +54,8 @@ fn the_description_is_checked() {
     assert_eq!(Manifest::from_json(&m.to_json()).unwrap(), m);
     assert_eq!((m.id.as_str(), m.name.as_str(), m.title()), ("maker.tool", "Tool", "Tool 2.0".to_string()));
     assert_eq!(m.commands.len(), 1);
-    assert!(m.dsp && m.scene);
+    assert!(m.dsp && m.scene && m.phone);
+    assert!(!Manifest::parse(r#"{"id": "ok", "name": "x", "stage": true}"#).unwrap().phone, "a phone offers only what is made for one");
     // defaults out of range or not a choice are corrected
     assert_eq!(m.settings[0].default, Value::Float(9.0));
     assert_eq!(m.settings[1].default, Value::Str("x".into()));
@@ -367,6 +368,46 @@ fn an_add_on_says_how_long_it_waits_for_a_touch_252() {
     assert_eq!(after(r#", "seconds": 0.2"#), (true, Some(1.0)));
     assert_eq!(after(r#", "seconds": 1e9"#), (true, Some(86_400.0)));
     assert_eq!(after(r#", "seconds": 0"#), (true, None));
+}
+
+/// Android 1.17: an add-on asks for the phone's microphone, and for the lyrics of a song that is on
+/// another computer.
+#[test]
+fn a_phone_has_a_microphone_and_songs_from_elsewhere_117() {
+    let b = a::Bridge::default();
+    let allowed = |ask: &str| b.answer("x", &format!(r#"{{"call": "microphone"{ask}}}"#)).get("allowed").cloned();
+    assert_eq!(allowed(""), Some(Value::Bool(true)), "a computer has no such question");
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let heard = asked.clone();
+    b.set_microphone(std::sync::Arc::new(move |ask| {
+        heard.lock().unwrap().push(ask);
+        ask == Some(true)
+    }));
+    let all = ["", r#", "ask": false"#, r#", "ask": "once""#, r#", "ask": true"#].map(allowed);
+    assert_eq!(all, [false, false, false, true].map(|x| Some(Value::Bool(x))));
+    assert_eq!(*asked.lock().unwrap(), [None, None, Some(false), Some(true)]);
+
+    let dir = tmp("far");
+    let here = dir.join("here.flac");
+    std::fs::write(dir.join("here.lrc"), "[00:01.00]Here\n").unwrap();
+    let here = here.to_string_lossy().into_owned();
+    let data = |path: &str| {
+        let v = b.answer("x", &json::dumps(&Obj::new().put("call", "song_data").put("path", path).build(), json::Style::COMPACT));
+        let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+        assert!(text("ffmpeg").is_some_and(|f| !f.is_empty()));
+        (text("lyrics").unwrap(), text("lyrics_error"))
+    };
+    assert_eq!(data(&here), ("[00:01.00]Here\n".into(), None));
+    b.set_far_lyrics(Some(std::sync::Arc::new(|path: &str| match path {
+        "http://pc/1.flac" => Some(Ok("[00:01.00]There\n".into())),
+        "http://pc/2.flac" => Some(Err("The computer does not answer.".into())),
+        _ => None,
+    })));
+    assert_eq!(data("http://pc/1.flac"), ("[00:01.00]There\n".into(), None));
+    assert_eq!(data("http://pc/2.flac"), (String::new(), Some("The computer does not answer.".into())));
+    assert_eq!(data(&here).0, "[00:01.00]Here\n");
+    b.set_far_lyrics(None);
+    assert_eq!(data("http://pc/2.flac"), (String::new(), None));
 }
 
 /// 2.50: an add-on lists the output devices and chooses one of them.

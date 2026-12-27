@@ -107,6 +107,8 @@ pub struct AddonsUi {
     /// 2.52: whether somebody uses the player (`addonidle.rs`), and the display kept on
     pub(crate) idle: crate::addonidle::IdleWatch,
     pub(crate) awake: crate::awake::Awake,
+    /// Android 1.17: only what is made for a phone is offered (the tests set it too)
+    pub(crate) phone: bool,
 }
 
 impl AddonsUi {
@@ -141,6 +143,7 @@ impl Default for AddonsUi {
             reach: Default::default(),
             idle: Default::default(),
             awake: Default::default(),
+            phone: cfg!(target_os = "android"),
         }
     }
 }
@@ -168,6 +171,8 @@ impl Player {
             self.addons.list.set_wake(Arc::new(move || ctx.request_repaint()));
             self.addons.list.bridge.set_outputs(Arc::new(crate::audio::output_devices)); // 2.50
             self.addons.list.bridge.set_listen(self.engine.listener()); // 2.56
+            #[cfg(target_os = "android")]
+            self.addons.list.bridge.set_microphone(Arc::new(crate::android::microphone)); // Android 1.17
             self.addons.list.start();
             // 2.7.0: add-on files put into the add-ons folder are asked about once
             self.addons_found_scan(true);
@@ -432,15 +437,15 @@ impl Player {
                     if m.scene {
                         ui.label(RichText::new(tr!("Shows an animation when you click an album.")).color(pal.secondary));
                     }
-                    if m.stage && !cfg!(target_os = "android") {
+                    if m.stage && self.addon_fits(m) {
                         ui.label(RichText::new(tr!("Shows a screen of its own over the player while a song plays.")).color(pal.secondary));
                     }
-                    if m.remote {
+                    if m.remote && !self.addons.phone {
                         // 2.60 (`addonremote.rs`)
                         ui.label(RichText::new(tr!("Can be worked from a paired phone or computer.")).color(pal.secondary));
                     }
-                    if !m.commands.is_empty() {
-                        // 2.56: with the keys that run them
+                    if !m.commands.is_empty() && !self.addons.phone {
+                        // 2.56: with the keys that run them (a phone's menus have none)
                         let mac = cfg!(target_os = "macos");
                         let titles: Vec<String> = m
                             .commands
@@ -488,19 +493,19 @@ impl Player {
                     }
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        // 2.42: its window (the desktop's: a phone offers no add-on's commands either)
+                        // 2.42: its window (the desktop's)
                         let running = self.addons.list.status(&id) == Status::Running;
-                        if m.window && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open…"))).clicked() {
+                        if m.window && !self.addons.phone && ui.add_enabled(running, egui::Button::new(tr!("Open…"))).clicked() {
                             self.open_addon_window(&id);
                         }
-                        if m.stage && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open its screen"))).clicked() {
+                        if m.stage && self.addon_fits(m) && ui.add_enabled(running, egui::Button::new(tr!("Open its screen"))).clicked() {
                             self.open_addon_stage(&id);
                         }
                         // 2.56
-                        if m.page && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open its page"))).clicked() {
+                        if m.page && !self.addons.phone && ui.add_enabled(running, egui::Button::new(tr!("Open its page"))).clicked() {
                             self.go(crate::player::Page::Addon(id.clone()));
                         }
-                        if m.side && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Show its panel"))).clicked() {
+                        if m.side && !self.addons.phone && ui.add_enabled(running, egui::Button::new(tr!("Show its panel"))).clicked() {
                             self.open_addon_side(&id);
                         }
                         if m.settings.iter().any(|s| s.holds_a_value()) && ui.button(tr!("Restore its settings")).clicked() {

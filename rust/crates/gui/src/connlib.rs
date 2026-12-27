@@ -125,7 +125,7 @@ pub struct Connected {
     pub key: String,
     pub name: String,
     /// "http://host:port/media/": the start of its songs' addresses
-    prefix: String,
+    pub(crate) prefix: String,
     host: String,
     generation: u64,
     /// this computer's own likes, dislikes and playlists, back on Disconnect

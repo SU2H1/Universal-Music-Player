@@ -22,6 +22,10 @@
 //! An entry that breaks the rules is left out (and counted), so one bad entry never hides the
 //! others.  A list read from a file may give its files as paths (relative to the list's
 //! folder); one read from the network only as https addresses.
+//!
+//! The phone's app counts its versions by itself, so `player` cannot say which one an add-on
+//! needs there.  A file for it that needs a version has it in its name, `"android-arm64 1.17.0"`:
+//! apps before 1.17 do not know such a name and so do not offer the file.
 
 use std::path::{Path, PathBuf};
 
@@ -124,6 +128,8 @@ pub struct Download {
     /// lower-case hex
     pub sha256: String,
     pub size: u64,
+    /// Android app 1.17: the oldest version of the phone's app it works in (empty: any)
+    pub app: String,
 }
 
 /// One entry of the list.
@@ -189,8 +195,9 @@ fn listed_from(v: &Value, local: bool) -> Option<Listed> {
         homepage.clear();
     }
     let mut files = vec![];
-    for (platform, f) in v.get("files")?.as_object()? {
-        let Some(p) = PLATFORMS.iter().find(|p| **p == platform.as_str()) else { continue };
+    for (key, f) in v.get("files")?.as_object()? {
+        let (platform, app) = key.split_once(' ').unwrap_or((key.as_str(), ""));
+        let Some(p) = PLATFORMS.iter().find(|p| **p == platform && (app.is_empty() || p.starts_with("android-"))) else { continue };
         let url = f.get("url").and_then(Value::as_str).unwrap_or("").trim().to_string();
         let sha256 = f.get("sha256").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
         let size = f.get("size").and_then(Value::as_i64).unwrap_or(0);
@@ -201,7 +208,7 @@ fn listed_from(v: &Value, local: bool) -> Option<Listed> {
         if size <= 0 || size as u64 > MAX_FILE_BYTES {
             return None;
         }
-        files.push((p.to_string(), Download { url, sha256, size: size as u64 }));
+        files.push((p.to_string(), Download { url, sha256, size: size as u64, app: app.chars().filter(|c| !c.is_control()).take(40).collect() }));
     }
     Some(Listed {
         id,
@@ -351,18 +358,18 @@ pub fn newer(a: &str, b: &str) -> bool {
     false
 }
 
-/// What to offer for `listed`, given the installed add-on with its id (if any).
-pub fn offer(listed: &Listed, installed: Option<&Manifest>, platform: Option<&str>) -> Offer {
+/// What to offer for `listed`, given the installed add-on with its id (if any); `app`: the version
+/// of the app that asks.
+pub fn offer(listed: &Listed, installed: Option<&Manifest>, platform: Option<&str>, app: &str) -> Offer {
     let installable = || {
         if listed.api != API_VERSION {
-            Some(Offer::OtherInterface(listed.api))
-        } else if listed.file_for(platform).is_none() {
-            Some(Offer::NotHere)
-        } else if newer(&listed.player, crate::VERSION) {
-            Some(Offer::NeedsPlayer(listed.player.clone()))
-        } else {
-            None
+            return Some(Offer::OtherInterface(listed.api));
         }
+        let Some(file) = listed.file_for(platform) else { return Some(Offer::NotHere) };
+        if newer(&listed.player, crate::VERSION) {
+            return Some(Offer::NeedsPlayer(listed.player.clone()));
+        }
+        newer(&file.app, app).then(|| Offer::NeedsPlayer(file.app.clone()))
     };
     match installed {
         Some(m) if !newer(&listed.version, &m.version) => Offer::Installed,
@@ -436,7 +443,7 @@ mod tests {
             let here = platform_of(os, arch).unwrap();
             let files = format!(r#"{{"{here}": {{"url": "https://x.invalid/a.so", "sha256": "{HASH}", "size": 10}}}}"#);
             let list = format!(r#"{{"format": "{FORMAT}", "version": 1, "addons": [{}]}}"#, entry("a.one", &files));
-            assert_eq!(offer(&parse_index(&list, false).unwrap().addons[0], None, Some(here)), Offer::Install, "{here}");
+            assert_eq!(offer(&parse_index(&list, false).unwrap().addons[0], None, Some(here), crate::VERSION), Offer::Install, "{here}");
         }
         assert!(is_https("HTTPS://x.invalid") && !is_https("https://") && !is_https("http://x.invalid"));
         assert!(!is_https("httpsの配信先") && !is_https("音楽音楽"), "an address that is no address is refused, not a crash");
@@ -449,28 +456,58 @@ mod tests {
         let mut l = parse_index(&text, false).unwrap().addons.remove(0);
         let mut m = Manifest::parse(r#"{"id": "a.one", "name": "N", "version": "1.0"}"#).unwrap();
         let here = Some("linux-x64");
-        assert_eq!(offer(&l, None, here), Offer::Install);
-        assert_eq!(offer(&l, Some(&m), here), Offer::Update("1.0".into()));
+        assert_eq!(offer(&l, None, here, crate::VERSION), Offer::Install);
+        assert_eq!(offer(&l, Some(&m), here, crate::VERSION), Offer::Update("1.0".into()));
         m.version = "1.2".into();
-        assert_eq!(offer(&l, Some(&m), here), Offer::Installed);
+        assert_eq!(offer(&l, Some(&m), here, crate::VERSION), Offer::Installed);
         m.version = "2.0".into();
-        assert_eq!(offer(&l, Some(&m), here), Offer::Installed, "a newer one installed is never replaced by an older one");
+        assert_eq!(offer(&l, Some(&m), here, crate::VERSION), Offer::Installed, "a newer one installed is never replaced by an older one");
         m.version = "1.0".into();
-        assert_eq!(offer(&l, None, Some("macos-arm64")), Offer::NotHere);
-        assert_eq!(offer(&l, Some(&m), Some("macos-arm64")), Offer::NotHere);
+        assert_eq!(offer(&l, None, Some("macos-arm64"), crate::VERSION), Offer::NotHere);
+        assert_eq!(offer(&l, Some(&m), Some("macos-arm64"), crate::VERSION), Offer::NotHere);
         l.api = 2;
-        assert_eq!(offer(&l, None, here), Offer::OtherInterface(2));
+        assert_eq!(offer(&l, None, here, crate::VERSION), Offer::OtherInterface(2));
         // an add-on for a newer player is shown, but installed and updated only from that version on
         l.api = 1;
         l.player = "999.0.0".into();
-        assert_eq!(offer(&l, None, here), Offer::NeedsPlayer("999.0.0".into()));
-        assert_eq!(offer(&l, Some(&m), here), Offer::NeedsPlayer("999.0.0".into()));
-        assert_eq!(offer(&l, None, Some("macos-arm64")), Offer::NotHere);
+        assert_eq!(offer(&l, None, here, crate::VERSION), Offer::NeedsPlayer("999.0.0".into()));
+        assert_eq!(offer(&l, Some(&m), here, crate::VERSION), Offer::NeedsPlayer("999.0.0".into()));
+        assert_eq!(offer(&l, None, Some("macos-arm64"), crate::VERSION), Offer::NotHere);
         for fine in [crate::VERSION, "2.7.0", ""] {
             l.player = fine.into();
-            assert_eq!(offer(&l, None, here), Offer::Install, "{fine}");
+            assert_eq!(offer(&l, None, here, crate::VERSION), Offer::Install, "{fine}");
         }
         assert!(matches(&l, "") && matches(&l, "n A.ONE") && !matches(&l, "zzz"));
+    }
+
+    /// Android app 1.17: the phone's app has versions of its own, so its file says which one it
+    /// needs.  Apps before 1.17 do not know a name with a version and leave such a file out.
+    #[test]
+    fn a_file_for_the_phone_says_which_app_it_needs_117() {
+        let file = |name: &str| format!(r#""{name}": {{"url": "https://x.invalid/{}.so", "sha256": "{HASH}", "size": 10}}"#, name.replace(' ', "-"));
+        let read = |names: &[&str]| {
+            let files = format!("{{{}}}", names.iter().map(|n| file(n)).collect::<Vec<_>>().join(", "));
+            parse_index(&format!(r#"{{"format": "{FORMAT}", "version": 1, "addons": [{}]}}"#, entry("a.one", &files)), false).unwrap()
+        };
+        let index = read(&["linux-x64", "android-arm64 1.17.0"]);
+        let l = &index.addons[0];
+        let phone = Some("android-arm64");
+        assert_eq!(l.file_for(phone).map(|f| (f.app.as_str(), f.url.as_str())), Some(("1.17.0", "https://x.invalid/android-arm64-1.17.0.so")));
+        for new_enough in ["1.17.0", "1.18.2", "2.0.0"] {
+            assert_eq!(offer(l, None, phone, new_enough), Offer::Install, "{new_enough}");
+        }
+        assert_eq!(offer(l, None, phone, "1.16.0"), Offer::NeedsPlayer("1.17.0".into()), "the app says which version it takes");
+        let mut old = Manifest::parse(r#"{"id": "a.one", "name": "N", "version": "1.0"}"#).unwrap();
+        assert_eq!(offer(l, Some(&old), phone, "1.17.0"), Offer::Update("1.0".into()));
+        assert_eq!(offer(l, Some(&old), phone, "1.16.0"), Offer::NeedsPlayer("1.17.0".into()));
+        old.version = "1.2".into();
+        assert_eq!(offer(l, Some(&old), phone, "1.16.0"), Offer::Installed, "what is there already stays there");
+        // a computer's file has no version: its apps go by `player`
+        assert_eq!(offer(l, None, Some("linux-x64"), "2.60.0"), Offer::Install);
+        let index = read(&["linux-x64", "windows-x64 3.0.0"]);
+        assert_eq!((index.skipped, index.addons[0].files.len()), (0, 1), "not a name of a computer's file");
+        // a file for every app is there as well as before
+        assert_eq!(offer(&read(&["android-arm64"]).addons[0], None, phone, "1.6.0"), Offer::Install);
     }
 
     #[test]

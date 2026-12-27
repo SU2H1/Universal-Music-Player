@@ -86,7 +86,7 @@ pub struct StageUi {
     heard: Instant,
     /// 2.47: the songs a picture asked for
     finder: Picker,
-    hands: Hands,
+    pub(crate) hands: Hands,
 }
 
 /// 2.47: what the user does with the buttons, sliders, fields and scrolling parts of a picture.
@@ -252,7 +252,7 @@ impl Player {
     pub(crate) fn addon_stage_says(&mut self, addon: &str, name: &str, answer: &Value) {
         let mine = self.addons.stage.as_ref().is_some_and(|s| s.addon == addon);
         match s::wish(answer) {
-            Some(Wish::Open) if !mine && !cfg!(target_os = "android") => self.start_stage(addon, name, false),
+            Some(Wish::Open) if !mine && self.addons.list.entry(addon).is_some_and(|e| self.addon_fits(&e.manifest)) => self.start_stage(addon, name, false),
             Some(Wish::Close) if mine => self.close_addon_stage(),
             Some(Wish::Show(stage)) if mine => {
                 let st = self.addons.stage.as_mut().unwrap();
@@ -333,13 +333,11 @@ impl Player {
         self.start_stage(addon, &name, false);
     }
 
-    /// 2.46: the ids of the running add-ons with a screen of their own (the desktop's only).
+    /// 2.46: the ids of the running add-ons with a screen of their own (on a phone: made for one).
     pub(crate) fn stage_addons(&self) -> Vec<String> {
-        if cfg!(target_os = "android") {
-            return vec![];
-        }
         let runs = |id: &str| matches!(self.addons.list.status(id), a::Status::Running | a::Status::Starting);
-        self.addons.list.entries.iter().filter(|e| e.manifest.stage && runs(&e.manifest.id)).map(|e| e.manifest.id.clone()).collect()
+        let opens = |m: &a::Manifest| m.stage && self.addon_fits(m) && runs(&m.id);
+        self.addons.list.entries.iter().filter(|e| opens(&e.manifest)).map(|e| e.manifest.id.clone()).collect()
     }
 
     /// The user closed the stage: the add-on is told, and the next song follows again.
@@ -472,6 +470,7 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
         return;
     }
     let mut open = true;
+    p.phone.no_swipe.clear();
     // (none before the first picture says so: a stage that is the whole screen never shows one)
     if st.shown.as_ref().is_some_and(|s| !s.bare) {
         egui::Panel::bottom("player-addon-stage-bar")
@@ -482,13 +481,17 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
     egui::CentralPanel::default().frame(Frame::new().fill(Color32::BLACK)).show(ui, |ui| {
         let r = ui.max_rect();
         p.ask_for_picture(&mut st, r.size());
-        let painter = ui.painter().with_clip_rect(r);
-        backdrop(p, &painter, r, &mut st);
+        // Android 1.17: the picture's place leaves out the phone's status bar and its own buttons;
+        // what lies behind it, and what the add-on draws beyond its edges, goes on under them
+        let whole = to_the_edges(&ctx, r);
+        let painter = crate::phone::painter_in(ui, whole);
+        painter.rect_filled(whole, CornerRadius::ZERO, Color32::BLACK);
+        backdrop(p, &painter, whole, &mut st);
         match st.shown.take() {
             Some(stage) => {
                 let before = std::mem::take(&mut st.hands.scroll);
                 st.hands.rects.clear();
-                ui.set_clip_rect(r);
+                ui.set_clip_rect(whole);
                 for shape in &stage.shapes {
                     place(p, ui, r.min, shape, &mut st.hands);
                 }
@@ -512,7 +515,7 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
         }
         songs_ui(p, ui, pal, &mut st, r);
         let every = Duration::from_secs_f32(st.shown.as_ref().map_or(0.0, |s| s.every));
-        if st.heard.elapsed() > SILENT + every && st.shown.as_ref().is_none_or(|s| s.bare) {
+        if st.heard.elapsed() > SILENT + every && bare(&st) {
             let at = Rect::from_min_size(pos2(r.right() - 44.0, r.top() + 12.0), vec2(32.0, 32.0));
             ui.painter().rect_filled(at, CornerRadius::same(16), pal.sidebar);
             let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(at.shrink(2.0)));
@@ -522,6 +525,7 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
         }
     });
     let esc = p.confirm.is_none() && !p.page_search.popup_open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    open &= !(p.addons.phone && went_back(p, &ctx, &mut st));
     // (a new picture whenever the last one was drawn: the add-on follows the voice)
     let soon = if p.is_playing() { Duration::from_millis(8) } else { Duration::from_millis(60) };
     let every = Duration::from_secs_f32(st.shown.as_ref().map_or(0.0, |s| s.every));
@@ -532,6 +536,41 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
     p.addons.stage = Some(st);
     if esc || !open {
         p.close_addon_stage();
+    }
+}
+
+/// `r`, which leaves out what the phone keeps for itself (its status bar, its own buttons), taken
+/// on to the window's edges where it reaches theirs; on a desktop the two are the same.
+fn to_the_edges(ctx: &egui::Context, r: Rect) -> Rect {
+    let (free, all) = (ctx.content_rect(), ctx.viewport_rect());
+    let edge = |at: f32, free: f32, all: f32| if (at - free).abs() < 1.0 { all } else { at };
+    Rect::from_min_max(
+        pos2(edge(r.left(), free.left(), all.left()), edge(r.top(), free.top(), all.top())),
+        pos2(edge(r.right(), free.right(), all.right()), edge(r.bottom(), free.bottom(), all.bottom())),
+    )
+}
+
+/// Whether the stage is the whole screen, without the player's bar.
+fn bare(st: &StageUi) -> bool {
+    st.shown.as_ref().is_none_or(|s| s.bare)
+}
+
+/// Android 1.17: the back gesture, which the add-on is told of while its picture says so
+/// (`Stage::back`: something of its own is open) and which else leaves the stage (true).
+fn went_back(p: &mut Player, ctx: &egui::Context, st: &mut StageUi) -> bool {
+    let others = p.confirm.is_some() || p.folder_browser.is_some() || crate::phone::full_page_on_top(ctx);
+    if others || !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack)) {
+        return false;
+    }
+    let every = Duration::from_secs_f32(st.shown.as_ref().map_or(0.0, |s| s.every));
+    // (an add-on that answers no more keeps nobody on its stage)
+    match st.shown.as_ref().map(|s| s.back.clone()).filter(|key| !key.is_empty() && st.heard.elapsed() < SILENT + every) {
+        Some(key) => {
+            p.addons.list.send(&st.addon, &addonwindow::input_json(&key, true.into()), Want::Everything);
+            st.soon = true;
+            false
+        }
+        None => true,
     }
 }
 

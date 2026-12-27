@@ -21,6 +21,10 @@
     <!-- Android 1.15.1: the town the phone is in, for Remember where songs were played (Where.java);
          asked for only while that setting is on -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Android 1.17: the singer's voice, for an add-on such as Karaoke (Ask.java); asked for when
+         a song is about to be sung -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- bit-perfect playback on a USB DAC (BitPerfect.java: AudioManager.setPreferredMixerAttributes) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- updates inside the app: the new version's .apk is handed to Android's installer (Installer.java) -->
