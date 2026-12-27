@@ -15,7 +15,7 @@ use realhires::fix::{self, plan_fix, run_fix, Backup};
 use realhires::musiclib::{self, Library};
 use realhires::settings::Settings;
 use realhires::verdict::{analyze_file, FileResult, SavedInfo, Verdict, FLAG_AAC_SOURCE};
-use realhires::{covers, embed, probe, tagedit};
+use realhires::{covers, embed, playerstate, probe, profiles, tagedit};
 
 fn base() -> &'static PathBuf {
     static BASE: OnceLock<PathBuf> = OnceLock::new();
@@ -26,6 +26,7 @@ fn base() -> &'static PathBuf {
         std::env::set_var("REALHIRES_RESULTS", dir.join("results.sqlite"));
         std::env::set_var(musiclib::LIBRARY_ENV, dir.join("library.sqlite"));
         std::env::set_var("REALHIRES_SETTINGS", dir.join("settings.json"));
+        std::env::set_var(playerstate::PLAYER_ENV, dir.join("player.json"));
         dir
     })
 }
@@ -83,6 +84,21 @@ fn a_song_made_from_aac_becomes_aac_again() {
     library.update_file(&fake);
     let added = library.tracks()[0].added;
     drop(library);
+    // liked by the first profile, on a playlist of the second
+    profiles::change_state(profiles::FIRST, |st| {
+        st.set_liked(&fake, true);
+        true
+    })
+    .unwrap();
+    let mut list = profiles::Profiles::default();
+    list.set_enabled(true, "One", 0.0);
+    let second = list.add("Two", &Settings::default(), 0.0).unwrap();
+    list.save(None).unwrap();
+    profiles::change_state(&second, |st| {
+        st.create_playlist("Mine", &[fake.clone()], 0.0);
+        true
+    })
+    .unwrap();
 
     let found = check(&fake);
     assert_eq!(found.verdict, Verdict::FakeLossless, "{:?}", found.reasons);
@@ -109,6 +125,11 @@ fn a_song_made_from_aac_becomes_aac_again() {
     assert!(done.bytes_after < done.bytes_before / 2, "{} of {}", done.bytes_after, done.bytes_before);
 
     assert_eq!((embed::where_now(&fake), embed::where_now(&real)), (new.clone(), real.clone()));
+    let renamed: Vec<_> = embed::renamed().into_iter().filter(|(old, _)| *old == fake).collect();
+    assert_eq!(renamed, [(fake.clone(), new.clone())]);
+    profiles::songs_renamed(&renamed, None);
+    assert_eq!(profiles::state_of(profiles::FIRST).liked, [new.clone()]);
+    assert_eq!(profiles::state_of(&second).playlists[0].songs, [new.clone()]);
 
     // the sound: the same samples from the first one on
     let after = samples(&new);

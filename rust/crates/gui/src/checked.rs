@@ -71,10 +71,14 @@ pub fn loaded(fakes: Vec<FakeFile>) {
     });
 }
 
-/// The app renamed a file: what is known about it goes with it.
+/// The app renamed a file: what is known about it goes with it, behind what the new name has
+/// been judged as already (2.61: Fix checks the .m4a it made of a .flac before this is told).
 pub fn renamed(old: &str, new: &str) {
     KNOWN.with_borrow_mut(|known| {
-        if let Some(judged) = known.remove(old) {
+        if let Some(mut judged) = known.remove(old) {
+            let newer = known.remove(new).unwrap_or_default();
+            judged.retain(|j| !newer.iter().any(|n| (n.0, n.1) == (j.0, j.1)));
+            judged.extend(newer);
             known.insert(new.to_string(), judged);
         }
     });
@@ -124,6 +128,11 @@ mod tests {
         renamed("/m/a.flac", "/m/b.flac");
         assert_eq!(fake_of(&track(10, 5)), None);
         assert_eq!(fake_of(&Track { path: "/m/b.flac".into(), ..track(10, 5) }), Some(Verdict::Fake));
+        // turned back into AAC: the new file has been judged before the app hears of its name
+        note("/m/b.m4a", (3, 4), Verdict::Lossy);
+        renamed("/m/b.flac", "/m/b.m4a");
+        loading();
+        assert_eq!(fake_of(&Track { path: "/m/b.m4a".into(), ..track(3, 4) }), None);
         clear();
         assert_eq!(fake_of(&Track { path: "/m/b.flac".into(), ..track(10, 5) }), None);
     }

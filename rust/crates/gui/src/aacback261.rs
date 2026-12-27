@@ -63,9 +63,10 @@ fn the_automatic_check_turns_a_song_made_from_aac_back_into_aac() {
     p.on_exit();
     drop(p);
 
-    // ---- "Fix them automatically", while the song plays
+    // ---- "Fix them automatically", while the song plays (again and again: it is short)
     cfg.fix_after_scan = "Fix them automatically".into();
     let (ctx, mut p) = start(&cfg);
+    p.set_repeat("song");
     p.play_list(vec![whole.clone()], Some(&whole), "Made");
     let before = std::fs::read(&half).unwrap();
     run_until(&ctx, &mut p, "the fix in the background", |p| p.scanner.autofix.note.is_some());
@@ -78,11 +79,15 @@ fn the_automatic_check_turns_a_song_made_from_aac_back_into_aac() {
     assert!(label(&p, &new).contains("AAC"), "{}", label(&p, &new));
     assert!(p.state.is_liked(&new) && !p.state.is_liked(&whole));
     assert_eq!(p.state.playlist(&list).unwrap().songs, [new.clone(), half.clone()]);
-    // the song playing goes on from the new file
+    // the song playing goes on from the new file, also at another place and from its start again
     assert_eq!(p.playing_path(), new);
-    p.engine.seek(2.0);
-    run_until(&ctx, &mut p, "the song at another place", |p| p.engine.position().is_some_and(|t| t > 2.2));
-    assert!(p.playing_path() == new && p.engine.now().is_some());
+    p.engine.seek(6.0);
+    run_until(&ctx, &mut p, "the end of the song", |p| p.engine.position().is_some_and(|t| t > 6.2));
+    let token = p.now.as_ref().unwrap().token;
+    run_until(&ctx, &mut p, "the song again", |p| p.now.as_ref().is_some_and(|n| n.token != token));
+    run_until(&ctx, &mut p, "its sound", |p| p.engine.position().is_some_and(|t| (0.2..6.0).contains(&t)));
+    assert!(p.playing_path() == new && p.is_playing());
+    p.set_repeat("off");
     p.engine.stop();
     // the other one is as it was
     assert_eq!(std::fs::read(&half).unwrap(), before);
@@ -94,7 +99,16 @@ fn the_automatic_check_turns_a_song_made_from_aac_back_into_aac() {
     let (ctx, mut p) = start(&cfg);
     run_until(&ctx, &mut p, "the third check", |p| checked(p, 2));
     assert!(p.scanner.autofix.note.is_none() && p.scanner.fix_win.is_none());
+
+    // ---- the app closes before the player has heard of a song's new name
+    p.state.set_liked(&half, true);
+    let other = half.replace(".flac", ".m4a");
+    std::fs::rename(&half, &other).unwrap();
+    realhires::embed::note_renamed(&half, &other);
     p.on_exit();
     drop(p);
+    let mut liked = realhires::profiles::load_state().liked;
+    liked.sort();
+    assert_eq!(liked, [new, other]);
     let _ = std::fs::remove_dir_all(&tmp);
 }

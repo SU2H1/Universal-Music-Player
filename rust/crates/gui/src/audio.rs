@@ -1147,7 +1147,6 @@ enum Opening<'a> {
 impl<'a> Source<'a> {
     /// Run FFmpeg for the song of `seg` from `start` seconds, dropping the first `skip` frames.
     fn open(shared: &'a Shared, path: &str, stages: &Stages, gen: u64, start: f64, skip: usize) -> Opening<'a> {
-        let args = decode_args_for(path, start, stages);
         let key = file_key(path);
         let alive = || shared.buf.lock().unwrap().gen == gen;
         // 2.5: listed in `Files` while it runs; while a write has asked the engine to let go of the
@@ -1163,8 +1162,11 @@ impl<'a> Source<'a> {
         if !alive() {
             return Opening::Cancelled;
         }
+        // 2.61: Fix may have given it another name meanwhile (a .flac turned back into AAC)
+        let path = &realhires::embed::where_now(path);
+        let key = file_key(path);
         let spawned = command(tool("ffmpeg"))
-            .args(&args)
+            .args(decode_args_for(path, start, stages))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

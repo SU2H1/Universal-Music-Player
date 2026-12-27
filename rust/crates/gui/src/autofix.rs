@@ -28,6 +28,9 @@ use crate::work::{self, Stamp};
 
 /// How long closing the app waits for the songs being converted.
 const CLOSE_WAIT: Duration = Duration::from_secs(8);
+/// While a run goes on, the player reads the songs replaced so far again this often (2.61:
+/// hundreds of songs turned back into AAC take hours).
+const READ_AGAIN: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct AutoFix {
@@ -39,6 +42,8 @@ pub struct AutoFix {
     offered: HashSet<(String, Option<Stamp>)>,
     /// the files a fix has replaced since the player last looked: (path before, path now)
     pub replaced: Vec<(String, String)>,
+    /// when the first of them was replaced
+    since: Option<Instant>,
     /// a run of fixes has ended since the player last looked
     pub ended: bool,
     /// what the last run in the background did: the sidebar's text and the pop-up it opens
@@ -192,6 +197,7 @@ impl App {
         let Some(out) = &o.output else { return };
         if o.plan.replace_original {
             self.autofix.replaced.push((o.plan.source.clone(), out.clone()));
+            self.autofix.since.get_or_insert_with(Instant::now);
         }
         if let Some(new) = &o.new_result {
             self.note_fake(new);
@@ -226,13 +232,29 @@ impl App {
 }
 
 impl Player {
-    /// Each frame: when a run of fixes has ended, the songs it replaced are read again, so that
-    /// their quality, size and length are the new file's.
+    /// The app closes: likes and playlists follow the songs whose names a fix has changed since
+    /// the player last looked, also of the one finished last.
+    pub(crate) fn close_fixes(&mut self) {
+        self.scanner.close_fixes();
+        let moved = realhires::embed::renamed();
+        for (old, new) in &moved {
+            self.state.rename_path(old, new);
+        }
+        if !moved.is_empty() {
+            realhires::profiles::songs_renamed(&moved, Some(&realhires::profiles::active()));
+        }
+    }
+
+    /// Each frame: when a run of fixes has ended, and now and then while it goes on, the songs it
+    /// replaced are read again, so that their quality, size and length are the new file's.
     pub(crate) fn fixes_tick(&mut self) {
-        if !std::mem::take(&mut self.scanner.autofix.ended) {
+        let fixes = &mut self.scanner.autofix;
+        let due = fixes.since.is_some_and(|t| t.elapsed() >= READ_AGAIN) && self.lib_progress.is_none();
+        if !std::mem::take(&mut fixes.ended) && !due {
             return;
         }
-        let pairs = std::mem::take(&mut self.scanner.autofix.replaced);
+        fixes.since = None;
+        let pairs = std::mem::take(&mut fixes.replaced);
         if pairs.is_empty() {
             return;
         }

@@ -5597,7 +5597,7 @@ impl Player {
     }
 
     pub fn on_exit(&mut self) {
-        self.scanner.close_fixes(); // 2.50.4: no song is left half replaced
+        self.close_fixes(); // 2.50.4: no song is left half replaced
         self.link.close(); // 2.55
         self.flush_listening();
         self.save_state();

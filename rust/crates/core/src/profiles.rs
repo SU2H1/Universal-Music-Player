@@ -528,6 +528,19 @@ pub fn change_state(id: &str, change: impl FnOnce(&mut PlayerState) -> bool) -> 
     Ok(())
 }
 
+/// 2.61: songs have new names (old, new): the likes and playlists of every profile follow them,
+/// except those of the profile `held`, which the app has in memory.
+pub fn songs_renamed(pairs: &[(String, String)], held: Option<&str>) {
+    let known = crate::keepfile::peek(&path()).ok().flatten().map(|v| Profiles::from_json(&v)).unwrap_or_default();
+    let others = known.profiles.into_iter().map(|p| p.id).filter(|id| id != FIRST);
+    for id in std::iter::once(FIRST.to_string()).chain(others).filter(|id| held != Some(id.as_str())) {
+        let follow = |st: &mut PlayerState| pairs.iter().fold(false, |any, (old, new)| st.rename_path(old, new) || any);
+        if let Err(e) = change_state(&id, follow) {
+            crate::applog::error("profiles", &format!("The lists of profile {id} do not follow renamed songs: {e}"));
+        }
+    }
+}
+
 /// 2.28: the key the play history keeps for profile `id` ("" for the first).
 pub fn plays_key(id: &str) -> String {
     if id == FIRST {

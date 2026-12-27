@@ -711,6 +711,12 @@ pub fn note_renamed(old: &str, new: &str) {
     RENAMED.lock().unwrap_or_else(|e| e.into_inner()).push((old.to_string(), new.to_string()));
 }
 
+/// The songs that Fix has given another name since the app started, as (old, new).
+pub fn renamed() -> Vec<(String, String)> {
+    let renamed = RENAMED.lock().unwrap_or_else(|e| e.into_inner());
+    renamed.iter().filter(|(old, new)| !Path::new(old).exists() && Path::new(new).exists()).cloned().collect()
+}
+
 /// The file to play for `path`: itself, or where Fix has put it if it is gone.
 pub fn where_now(path: &str) -> String {
     let there = |p: &str| Path::new(p).exists();
