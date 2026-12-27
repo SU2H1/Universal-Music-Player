@@ -392,6 +392,7 @@ fn a_computers_page_fits_a_phone_and_is_typed_into_253() {
         volume_fixed: true,
         up_next: pc_songs[1..].iter().map(Song::of).collect(),
         up_next_count: 40,
+        addons: vec![],
     };
     hub.set_status(status.clone());
     let server = serve(&hub, 0, &tmp);

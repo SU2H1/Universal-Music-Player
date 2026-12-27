@@ -27,6 +27,8 @@
 //!   ([`Hub::set_report`]); [`play_on`] and [`play_on_report`] are the other copy's side.
 //! * 2.55.1: `/lyrics/<code>` gives a song's lyrics to a paired copy ([`lyrics`]), which plays
 //!   the song but cannot read the files next to it.
+//! * 2.60: `/addon/<id>` is the remote of an add-on that runs here (`addonremote`): the add-on
+//!   draws it for the device that asks ([`addon`]).  `/status` names those there are.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -36,11 +38,13 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::addonremote::{self, Ask, Offered, Reply};
 use crate::json::{self, Obj, Value};
 use crate::musiclib::Track;
 use crate::netshare::{self, Request};
 use crate::playerstate::PlayerState;
 use crate::playthere::Trouble;
+use crate::textmatch;
 use crate::upnp::{self, SSDP_ADDR, SSDP_PORT};
 
 /// The device type the controlled player is found by.
@@ -62,6 +66,8 @@ pub const MAX_UP_NEXT: usize = 50;
 /// At most this many songs in one Play, Play Next or Add to Queue.
 pub const MAX_CODES: usize = 2000;
 const MAX_CONNECTIONS: usize = 8;
+/// 2.60: the side of a cover in a list (pixels), which many of them are loaded for.
+pub const SMALL_COVER: u32 = 128;
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// ... and by one behind a door of `link`: the connection to it may have to be made first.
 const TIMEOUT_LINK: Duration = Duration::from_secs(45);
@@ -77,14 +83,15 @@ pub const NO_SUCH_SONG: &str = "That song is no longer in the other player's lib
 pub const BAD_REQUEST: &str = "The other player did not understand the request.";
 /// 2.16: the server also runs while only the library is offered to paired computers.
 pub const NOT_CONTROLLED: &str = "That player does not let paired computers control it now. On it, turn on Settings → Network → Let paired computers control this player.";
-pub const SENTENCES: [&str; 7] = [NOT_PAIRED, NO_CODE, WRONG_CODE, NOT_A_PLAYER, NO_SUCH_SONG, BAD_REQUEST, NOT_CONTROLLED];
+pub const SENTENCES: [&str; 9] =
+    [NOT_PAIRED, NO_CODE, WRONG_CODE, NOT_A_PLAYER, NO_SUCH_SONG, BAD_REQUEST, NOT_CONTROLLED, addonremote::NOT_THERE, addonremote::SILENT];
 
 /// 2.29: the page for a phone's browser (`/`); `__LANG__` and `__TEXTS__` are filled in by
 /// [`page_html`].
 const PAGE: &str = include_str!("remote_page.html");
 /// 2.29: every text the phone's page shows (besides [`SENTENCES`], which the server answers
 /// with): the app translates each one ([`Hub::set_page_texts`]).
-pub const PAGE_TEXTS: [&str; 31] = [
+pub const PAGE_TEXTS: [&str; 32] = [
     "Pair this phone",
     "On the computer, open Settings → Network, choose Pair a Computer… and type the six digits it shows here.",
     "Pairing code",
@@ -116,6 +123,7 @@ pub const PAGE_TEXTS: [&str; 31] = [
     "Not connected to the player. Trying again…",
     "This phone is no longer paired with the player. Pair it again.",
     "Universal Music Player",
+    "Player", // 2.60: beside the add-ons with a remote
 ];
 
 /// 2.29: the phone's page with `texts` (English text → the text shown) in the language `lang`
@@ -191,6 +199,8 @@ pub struct Status {
     pub up_next: Vec<Song>,
     /// how many songs come in all
     pub up_next_count: usize,
+    /// 2.60: the add-ons there that have a remote
+    pub addons: Vec<Offered>,
 }
 
 impl Status {
@@ -204,6 +214,7 @@ impl Status {
             .put("volume_fixed", self.volume_fixed)
             .put("up_next", Value::Array(self.up_next.iter().map(Song::to_json).collect()))
             .put("up_next_count", self.up_next_count as i64)
+            .put_if("addons", !self.addons.is_empty(), || Value::Array(self.addons.iter().map(Offered::to_json).collect()))
             .build();
         json::dumps(&v, json::Style::COMPACT)
     }
@@ -223,6 +234,7 @@ impl Status {
             volume_fixed: b("volume_fixed"),
             up_next_count: v.get("up_next_count").and_then(Value::as_i64).map(|n| n.max(0) as usize).unwrap_or(up_next.len()),
             up_next,
+            addons: Offered::list(v.get("addons")),
         })
     }
 }
@@ -372,6 +384,10 @@ pub struct Songs {
     tracks: Vec<Track>,
     by_code: HashMap<String, usize>,
     albums: Vec<(Album, String)>,
+    /// 2.60: the songs by title (their places among `tracks`), each with what a search compares,
+    /// and those found last (`find()`)
+    titles: Vec<(usize, String)>,
+    found: Mutex<Option<(String, Arc<Vec<usize>>)>>,
 }
 
 /// What a search compares: lower case, without the differences of width (NFKC).
@@ -389,11 +405,15 @@ impl Songs {
         let mut artists: Vec<String> = Vec::with_capacity(tracks.len());
         let mut groups: HashMap<(String, String), Vec<usize>> = HashMap::new();
         let mut order: Vec<(String, String)> = vec![];
-        for t in tracks {
+        let mut titles: Vec<(String, usize, String)> = Vec::with_capacity(tracks.len());
+        for (at, t) in tracks.iter().enumerate() {
             let song = Song::of(t);
             if by_code.contains_key(&song.code) {
                 continue;
             }
+            let title = t.display_title();
+            let text = textmatch::fold_fields(&[&title, &t.artist, &t.album, &t.album_artist]);
+            titles.push((title.to_lowercase(), at, text));
             let i = songs.len();
             by_code.insert(song.code.clone(), i);
             let artist = if t.album_artist.is_empty() { t.artist.clone() } else { t.album_artist.clone() };
@@ -419,7 +439,25 @@ impl Songs {
             let text = folded(&format!("{} {}", album.title, album.artist));
             albums.push((album, text));
         }
-        Songs { songs, by_code, albums, tracks: tracks.to_vec() }
+        titles.sort_by(|a, b| (&a.0, &tracks[a.1].path).cmp(&(&b.0, &tracks[b.1].path)));
+        let titles = titles.into_iter().map(|(_, at, text)| (at, text)).collect();
+        Songs { songs, by_code, albums, tracks: tracks.to_vec(), titles, found: Mutex::new(None) }
+    }
+
+    /// 2.60: the songs that hold every word of `query`, by title, as the player's own list of songs
+    /// has them: how many there are, and `count` of them from the one at `from` on.
+    pub fn find(&self, query: &str, from: usize, count: usize) -> (usize, Vec<&Track>) {
+        let mut last = self.found.lock().unwrap_or_else(|e| e.into_inner());
+        let found = match last.as_ref().filter(|(q, _)| q == query) {
+            Some((_, found)) => found.clone(),
+            None => {
+                let q = textmatch::Query::new(query);
+                let found: Arc<Vec<usize>> = Arc::new(self.titles.iter().filter(|(_, text)| q.matches_folded(text)).map(|(at, _)| *at).collect());
+                *last = Some((query.to_string(), found.clone()));
+                found
+            }
+        };
+        (found.len(), found.iter().skip(from).take(count).map(|at| &self.tracks[*at]).collect())
     }
 
     /// The library's songs (2.16, the connected library).
@@ -511,6 +549,8 @@ pub struct Link {
     pub paused: Option<(String, f64)>,
     /// Android 1.14: its library was the last one used
     pub last: bool,
+    /// 2.60: its add-ons with a remote (`addonremote`), as it named them last (`open` is not kept)
+    pub addons: Vec<Offered>,
 }
 
 /// Android 1.12: the part of a phone's state that is Home's (`PlayerState::home_pins` and
@@ -596,6 +636,7 @@ impl Link {
             .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
             .put_if("home", self.home != Home::default(), || self.home.to_json())
             .put_if("last", self.last, || Value::Bool(true))
+            .put_if("addons", !self.addons.is_empty(), || Value::Array(self.addons.iter().map(|a| Offered { open: false, ..a.clone() }.to_json()).collect()))
             .put_if("paused", self.paused.is_some(), || {
                 let (song, at) = self.paused.clone().unwrap_or_default();
                 Obj::new().put("song", song).put("position", at).build()
@@ -606,7 +647,7 @@ impl Link {
     pub fn from_json(v: &Value) -> Option<Link> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let phone = v.get("phone").and_then(Value::as_bool).unwrap_or(false);
-        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile"), home: Home::from_json(v.get("home")), paused: paused_of(v.get("paused")), last: v.get("last").and_then(Value::as_bool).unwrap_or(false) };
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile"), home: Home::from_json(v.get("home")), paused: paused_of(v.get("paused")), last: v.get("last").and_then(Value::as_bool).unwrap_or(false), addons: Offered::list(v.get("addons")) };
         (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
     }
 }
@@ -662,6 +703,8 @@ pub struct Hub {
     report: RwLock<(crate::playthere::Report, Option<Instant>)>,
     /// 2.53: when that copy last asked or ordered something
     heard: Mutex<Option<Instant>>,
+    /// 2.60: the add-ons, for the remotes of those that have one
+    addons: RwLock<Option<Arc<crate::addons::Bridge>>>,
     /// 2.59.1: a paired device asked for the library
     library_asked: AtomicBool,
 }
@@ -726,8 +769,18 @@ impl Hub {
             play_on: Mutex::new(vec![]),
             report: RwLock::new((Default::default(), None)),
             heard: Mutex::new(None),
+            addons: RwLock::new(None),
             library_asked: AtomicBool::new(false),
         })
+    }
+
+    /// 2.60: the add-ons whose remotes paired devices can open.
+    pub fn set_addons(&self, addons: Arc<crate::addons::Bridge>) {
+        *self.addons.write().unwrap_or_else(|e| e.into_inner()) = Some(addons);
+    }
+
+    fn addons(&self) -> Option<Arc<crate::addons::Bridge>> {
+        self.addons.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// 2.53: what a paired copy that plays here asked for since the last call, in order.
@@ -902,6 +955,7 @@ impl Hub {
     pub fn status(&self) -> Status {
         let mut s = self.status.read().unwrap_or_else(|e| e.into_inner()).clone();
         s.name = self.name();
+        s.addons = self.addons().map(|a| a.remotes.offered()).unwrap_or_default();
         s
     }
 
@@ -1245,6 +1299,15 @@ fn gzip(text: &str) -> std::io::Result<Vec<u8>> {
     z.finish()
 }
 
+/// An answer of any size, packed when the other side takes that.
+fn send_packed(stream: &mut TcpStream, req: &Request, text: &str) -> std::io::Result<()> {
+    if text.len() < 1000 || !req.headers.get("accept-encoding").is_some_and(|a| a.contains("gzip")) {
+        return send_json(stream, 200, text);
+    }
+    let headers = [("Content-Type", "application/json; charset=utf-8".into()), ("Content-Encoding", "gzip".into()), ("Cache-Control", "no-store".into())];
+    netshare::respond(stream, 200, "OK", &headers, &gzip(text)?, false)
+}
+
 fn error_json(sentence: &str) -> String {
     json::dumps(&Obj::new().put("error", sentence).build(), json::Style::COMPACT)
 }
@@ -1305,7 +1368,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let Some((mut req, len, mut body)) = netshare::read_head(&stream)? else { return Ok(()) };
     let path = req.target.split('?').next().unwrap_or("").to_string();
     let hub = &shared.hub;
-    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes" | "/play-on") || path.starts_with("/cover/") || path.starts_with("/lyrics/");
+    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes" | "/play-on") || ["/cover/", "/lyrics/", "/addon/"].iter().any(|p| path.starts_with(p));
     let transfer = path == "/transfer" || path.starts_with("/transfer/");
     let sender = if needs_token || transfer { hub.sender(&req) } else { None };
     if (needs_token || transfer) && sender.is_none() {
@@ -1320,7 +1383,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         return Ok(());
     }
     // 2.16: the control needs `remote_control`; the library is answered on its own
-    if matches!(path.as_str(), "/status" | "/command" | "/search" | "/play-on") && !hub.control() {
+    if (matches!(path.as_str(), "/status" | "/command" | "/search" | "/play-on") || path.starts_with("/addon/")) && !hub.control() {
         return send_json(&mut stream, 403, &error_json(NOT_CONTROLLED));
     }
     match (req.method.as_str(), path.as_str()) {
@@ -1408,11 +1471,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                     send_json(&mut stream, status, &error_json(why))
                 }
                 Some(None) => send_json(&mut stream, 200, "{\"same\":true}"),
-                Some(Some(text)) if req.headers.get("accept-encoding").is_some_and(|a| a.contains("gzip")) => {
-                    let headers = [("Content-Type", "application/json; charset=utf-8".into()), ("Content-Encoding", "gzip".into()), ("Cache-Control", "no-store".into())];
-                    netshare::respond(&mut stream, 200, "OK", &headers, &gzip(&text)?, false)
-                }
-                Some(Some(text)) => send_json(&mut stream, 200, &text),
+                Some(Some(text)) => send_packed(&mut stream, &req, &text),
             }
         }
         ("POST", "/changes") => {
@@ -1431,13 +1490,28 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 None => send_json(&mut stream, 400, &error_json(BAD_REQUEST)),
             }
         }
+        // 2.60: the remote of an add-on that runs here
+        ("POST", p) if p.starts_with("/addon/") => {
+            let (Some(ask), Some(device)) = (Ask::from_json(&String::from_utf8_lossy(&req.body)), &sender) else {
+                return send_json(&mut stream, 400, &error_json(BAD_REQUEST));
+            };
+            let said = match hub.addons() {
+                Some(addons) => addonremote::answer(&addons, &hub.songs(), &p["/addon/".len()..], device, ask),
+                None => Err((404, addonremote::NOT_THERE)),
+            };
+            match said {
+                Ok(text) => send_packed(&mut stream, &req, &text),
+                Err((status, why)) => send_json(&mut stream, status, &error_json(why)),
+            }
+        }
         ("GET", p) if p.starts_with("/cover/") => {
             let code = p["/cover/".len()..].split('.').next().unwrap_or("").to_string();
+            let size = if query_value(&req.target, "small").is_empty() { netshare::COVER_SIZE } else { SMALL_COVER };
             let png = hub.songs().path_of(&code).map(str::to_string).and_then(|f| {
                 let paths = [f];
                 match &shared.covers {
-                    Some(dir) => crate::covers::cached_cover_png_in(dir, &crate::probe::tool("ffmpeg"), &paths, netshare::COVER_SIZE),
-                    None => crate::covers::cached_cover_png(&paths, netshare::COVER_SIZE),
+                    Some(dir) => crate::covers::cached_cover_png_in(dir, &crate::probe::tool("ffmpeg"), &paths, size),
+                    None => crate::covers::cached_cover_png(&paths, size),
                 }
             });
             match png {
@@ -1742,19 +1816,32 @@ fn ask_library(base: &str, token: &str, since: Option<u64>, profile: &str, known
     if let Some((_, have)) = known {
         req = req.query("have", &have.to_query());
     }
-    let text = match req.call() {
-        Ok(r) if r.header("content-encoding") == Some("gzip") => {
-            let mut text = String::new();
-            let read = flate2::read::GzDecoder::new(r.into_reader()).take(MAX_LIBRARY).read_to_string(&mut text);
-            read.map_err(|e| format!("The other device's answer could not be read ({e})."))?;
-            text
-        }
-        other => answer(other)?,
-    };
+    let text = unpacked(req.call())?;
     if json::parse(&text).ok().is_some_and(|v| v.get("same").is_some_and(Value::truthy)) {
         return Ok(None);
     }
     crate::connlib::Snapshot::from_answer(&text, known.map(|(snap, _)| snap)).map(Some)
+}
+
+/// The text of an answer that may have come packed.
+fn unpacked(resp: Result<ureq::Response, ureq::Error>) -> Result<String, String> {
+    match resp {
+        Ok(r) if r.header("content-encoding") == Some("gzip") => {
+            let mut text = String::new();
+            let read = flate2::read::GzDecoder::new(r.into_reader()).take(MAX_LIBRARY).read_to_string(&mut text);
+            read.map_err(|e| format!("The other device's answer could not be read ({e})."))?;
+            Ok(text)
+        }
+        other => answer(other),
+    }
+}
+
+/// 2.60: asks the player at `base` for the remote of its add-on `addon`, and tells it what the user
+/// did there.
+pub fn addon(base: &str, token: &str, addon: &str, ask: &Ask) -> Result<Reply, String> {
+    local(base)?;
+    let req = agent(base).post(&format!("{base}/addon/{addon}")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json").set("Accept-Encoding", "gzip");
+    Reply::from_json(&unpacked(req.send_string(&ask.to_json()))?).ok_or_else(|| "The other device's answer could not be read.".to_string())
 }
 
 /// 2.16: sends changes made to the connected library to the player at `base` (2.58: to the
@@ -1777,11 +1864,20 @@ pub fn search(base: &str, token: &str, query: &str) -> Result<Found, String> {
 
 /// The cover (PNG) of song `code` of the player at `base` (an empty Vec: it has none).
 pub fn cover(base: &str, token: &str, code: &str) -> Result<Vec<u8>, String> {
+    cover_at(base, token, code, "")
+}
+
+/// 2.60: ... small, for a list.
+pub fn small_cover(base: &str, token: &str, code: &str) -> Result<Vec<u8>, String> {
+    cover_at(base, token, code, "?small=1")
+}
+
+fn cover_at(base: &str, token: &str, code: &str, size: &str) -> Result<Vec<u8>, String> {
     local(base)?;
     if !is_code(code) {
         return Ok(vec![]);
     }
-    match get(base, token, &format!("/cover/{code}.png")).call() {
+    match get(base, token, &format!("/cover/{code}.png{size}")).call() {
         Ok(r) => {
             let mut png = vec![];
             r.into_reader().take(4 << 20).read_to_end(&mut png).map_err(|e| format!("The other device's answer could not be read ({e})."))?;
@@ -1852,6 +1948,11 @@ mod tests {
         assert!(!link.last && link.to_json().get("last").is_none());
         let link = Link { paused: Some(("0123456789abcdef".into(), 62.5)), last: true, ..link };
         assert_eq!(Link::from_json(&link.to_json()), Some(link.clone()));
+        // 2.60: its add-ons with a remote, but not which of them was open
+        assert!(link.to_json().get("addons").is_none());
+        let karaoke = |open| Offered { id: "ump.karaoke".into(), name: "Karaoke".into(), icon: "microphone".into(), open };
+        let named = Link { addons: vec![karaoke(true)], ..link };
+        assert_eq!(Link::from_json(&named.to_json()), Some(Link { addons: vec![karaoke(false)], ..named }));
         let odd = |v: &str| paused_of(json::parse(v).ok().as_ref());
         assert_eq!(odd(r#"{"song": "ab12", "position": -3}"#), Some(("ab12".into(), 0.0)));
         assert!(odd(r#"{"song": "../x", "position": 3}"#).is_none() && odd(r#"{"position": 3}"#).is_none() && odd("7").is_none());
@@ -1908,8 +2009,11 @@ mod tests {
             volume_fixed: false,
             up_next: vec![Song { code: "cd".into(), title: "Three".into(), ..Default::default() }],
             up_next_count: 1,
+            addons: vec![Offered { id: "ump.karaoke".into(), name: "Karaoke".into(), icon: String::new(), open: true }],
         };
         assert_eq!(Status::from_json(&s.to_json()), Some(s));
+        // (a copy older than 2.60 names no add-ons)
+        assert!(!Status::default().to_json().contains("addons") && Status::from_json(&Status::default().to_json()).unwrap().addons.is_empty());
         assert_eq!(query_value("/search?q=desk%20b%C3%A4nd+two&x=1", "q"), "desk bänd two");
         assert_eq!(query_value("/search?q=100%", "q"), "100%");
     }
@@ -1936,6 +2040,16 @@ mod tests {
         assert!(songs.search("  ").songs.is_empty());
         assert_eq!(songs.path_of(&netshare::song_hash("/m/c.flac")), Some("/m/c.flac"));
         assert!(f.songs.iter().all(|s| !s.code.contains('/')), "codes, never paths");
+        // 2.60: ... and a page of them by title, as an add-on's remote shows them
+        let titles = |q: &str, from: usize, count: usize| {
+            let (total, found) = songs.find(q, from, count);
+            (total, found.iter().map(|t| t.title.clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(titles("", 0, 2), (3, vec!["One".to_string(), "Two".into()]));
+        assert_eq!(titles("", 2, 2), (3, vec!["Ｆｕｌｌ Width".to_string()]));
+        assert_eq!(titles("desk album", 1, 9), (2, vec!["Two".to_string()]));
+        assert_eq!(titles("FULL", 0, 9).0, 1);
+        assert_eq!(titles("nothing like it", 0, 9), (0, vec![]));
     }
 
     #[test]

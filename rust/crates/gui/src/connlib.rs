@@ -355,6 +355,10 @@ fn prefix_of(host: &str, media_port: u16) -> String {
 /// album, a playlist, a folder…), so it cannot stay when the library changes; and the Network
 /// page, where the library was chosen.
 fn shows_a_library(page: &Page) -> bool {
+    // (2.60: the remote of an add-on stays, whichever library is in use)
+    if matches!(page, Page::Network(k) if crate::addonremote::is_addon_key(k).is_some()) {
+        return false;
+    }
     matches!(
         page,
         Page::Album(_)

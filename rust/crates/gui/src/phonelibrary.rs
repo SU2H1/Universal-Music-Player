@@ -189,6 +189,7 @@ impl Player {
                 // 2.58: whose lists of that computer are used here
                 let whose = stand == Stand::InUse && self.can_add_connected_profile();
                 let listed = self.connlib.connected.as_ref().is_some_and(|c| !c.profiles.is_empty());
+                let (addons, mut remote) = (self.far_addons(location), None);
                 crate::popmenu::menu(&more, false, |ui| {
                     let label = if listed { tr!("Choose a Profile…") } else { tr!("Add Profile") };
                     if whose && crate::popmenu::item(ui, Icon::Person, label, true) {
@@ -199,11 +200,21 @@ impl Player {
                         act = Some(false);
                         ui.close();
                     }
+                    // 2.60: the remotes of its add-ons
+                    for a in &addons {
+                        if crate::popmenu::item(ui, Self::far_icon(a), &format!("{}…", a.name), true) {
+                            remote = Some(a.id.clone());
+                            ui.close();
+                        }
+                    }
                     if crate::popmenu::item(ui, Icon::Trash, tr!("Forget This Computer"), true) {
                         act = Some(true);
                         ui.close();
                     }
                 });
+                if let Some(addon) = remote {
+                    return self.go(Page::Network(crate::addonremote::addon_key(&addon, location)));
+                }
                 match act {
                     Some(true) => return self.remote_forget(location),
                     Some(false) => return self.go(Page::Network(remote_key(location))),

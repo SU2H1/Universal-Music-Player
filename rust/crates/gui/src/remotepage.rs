@@ -75,6 +75,23 @@ fn picture(ui: &Ui, pal: &Palette, rect: Rect, cover: &Option<egui::TextureHandl
     }
 }
 
+/// Why the player `name` cannot be controlled from here, though it is paired.
+pub(crate) fn not_controlled(name: &str, phone: bool) -> String {
+    if phone {
+        tr!(
+            "{name} does not let paired devices control what it plays. To control it from this phone, turn on Settings → Network → Let paired computers control this player on {name}.",
+            name = name
+        )
+        .to_string()
+    } else {
+        tr!(
+            "{name} does not let paired computers control what it plays. To control it from here, turn on Settings → Network → Let paired computers control this player on {name}.",
+            name = name
+        )
+        .to_string()
+    }
+}
+
 /// "a · b · c" of what is not empty.
 fn joined(parts: &[&str], between: &str) -> String {
     parts.iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(between)
@@ -113,6 +130,7 @@ impl Player {
 
     fn remote_parts(&mut self, ui: &mut Ui, pal: &Palette, location: &str, act: &mut Option<Act>) {
         let phone = crate::phone::is_phone(ui.ctx());
+        self.remote.addon_rows.clear();
         let full = self.remote_name(location);
         let name = if phone { netshare::short_name(&full).to_string() } else { full };
         ui.label(RichText::new(&name).font(look::title(28.0)).color(pal.text));
@@ -138,18 +156,7 @@ impl Player {
             // 2.16: it shares its library with this computer, but is not controlled from here
             ui.label(RichText::new(tr!("What it plays")).font(look::title(17.0)).color(pal.text));
             ui.add_space(4.0);
-            let text = if phone {
-                tr!(
-                    "{name} does not let paired devices control what it plays. To control it from this phone, turn on Settings → Network → Let paired computers control this player on {name}.",
-                    name = name
-                )
-            } else {
-                tr!(
-                    "{name} does not let paired computers control what it plays. To control it from here, turn on Settings → Network → Let paired computers control this player on {name}.",
-                    name = name
-                )
-            };
-            ui.label(RichText::new(text).color(pal.secondary));
+            ui.label(RichText::new(not_controlled(&name, phone)).color(pal.secondary));
             ui.add_space(18.0);
             self.remote_forget_button(ui, act);
             return;
@@ -167,6 +174,7 @@ impl Player {
             }
             return;
         };
+        self.addon_rows(ui, pal, location); // 2.60: its add-ons' remotes
         if phone {
             self.remote_playing_phone(ui, pal, location, &name, &status, heard, act);
             self.remote_library(ui, pal, location, act);

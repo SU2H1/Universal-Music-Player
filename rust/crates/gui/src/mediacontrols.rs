@@ -360,11 +360,7 @@ impl Player {
                 }
                 Asked::SetPosition(s) if has => self.seek(s.max(0.0)),
                 Asked::SetVolume(v) => self.set_volume(v.clamp(0.0, 1.0)),
-                Asked::Raise => {
-                    self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                }
+                Asked::Raise => crate::miniplayer::show_window(&self.ctx),
                 Asked::PlayItem(id) => {
                     self.auto_play(&id);
                 }

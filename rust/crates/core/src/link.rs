@@ -206,6 +206,7 @@ pub fn service(head: &[u8]) -> Option<Service> {
         "/command" | "/changes" if method == "POST" => Some(Service::Remote),
         "/play-on" if method == "GET" || method == "POST" => Some(Service::Remote),
         _ if reads && path.starts_with("/lyrics/") => Some(Service::Remote), // 2.55.1
+        _ if method == "POST" && path.starts_with("/addon/") => Some(Service::Remote), // 2.60
         _ if reads && path.starts_with("/media/") => Some(Service::Media),
         // (both servers have covers; the one of the control asks for the token)
         _ if reads && path.starts_with("/cover/") => Some(if has_token() { Service::Remote } else { Service::Media }),
@@ -1419,11 +1420,12 @@ mod tests {
         assert_eq!(s("POST /changes", ""), Some(Service::Remote));
         assert_eq!(s("GET /play-on", ""), Some(Service::Remote));
         assert_eq!(s("GET /lyrics/ab12", ""), Some(Service::Remote));
+        assert_eq!(s("POST /addon/ump.karaoke", ""), Some(Service::Remote));
         assert_eq!(s("GET /media/ab12.flac", "Range: bytes=0-\r\n"), Some(Service::Media));
         assert_eq!(s("HEAD /media/ab12.flac", ""), Some(Service::Media));
         assert_eq!(s("GET /cover/ab12.png", ""), Some(Service::Media));
         assert_eq!(s("GET /cover/ab12.png", "Authorization: Bearer 1\r\n"), Some(Service::Remote));
-        for other in ["GET /", "POST /pair", "POST /cds/control", "GET /cds.xml", "POST /transfer/song", "POST /media/ab12.flac", "GET /mediaX", "DELETE /library", ""] {
+        for other in ["GET /", "POST /pair", "GET /addon/ump.karaoke", "POST /cds/control", "GET /cds.xml", "POST /transfer/song", "POST /media/ab12.flac", "GET /mediaX", "DELETE /library", ""] {
             assert_eq!(s(other, ""), None, "{other}");
         }
     }

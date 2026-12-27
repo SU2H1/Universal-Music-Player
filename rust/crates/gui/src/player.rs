@@ -4189,7 +4189,9 @@ impl Player {
                 if self.page == Page::Quality {
                     self.scanner.page(ui);
                 } else {
-                    Frame::new().inner_margin(Margin::symmetric(28, 18)).show(ui, |ui| self.content(ui, &pal));
+                    // (2.60: the remote of an add-on fills the page to its edges)
+                    let margin = if self.on_addon_remote() { Margin::ZERO } else { Margin::symmetric(28, 18) };
+                    Frame::new().inner_margin(margin).show(ui, |ui| self.content(ui, &pal));
                 }
             });
         }
@@ -4817,6 +4819,9 @@ impl Player {
                 }
                 if let Some(location) = crate::phonesend::is_phone_key(key) {
                     return self.remote_name(location); // 2.43
+                }
+                if let Some((addon, location)) = crate::addonremote::is_addon_key(key) {
+                    return self.far_addon_name(addon, location); // 2.60
                 }
                 if let Some((_, _, title)) = crate::netpage::parse_key(key) {
                     if !title.is_empty() {

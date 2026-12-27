@@ -1,8 +1,17 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.59.1
+## What's new in 2.60.0
 
-- **Leave out instrumental songs works for devices that use this computer's library.** A phone or another computer did not learn which of the songs here are marked instrumental, so they still came up in its shuffle. This computer now tells them, and the **Instrumental** playlist there shows them. On the phone this needs Android 1.15.1, on another computer 2.59.1.
+### Your phone as the remote for Karaoke
+
+Every phone and computer that is paired with this player can now work the Karaoke add-on here. It needs Karaoke 1.9.0 (**Settings → Add-ons → Browse add-ons…**), and Android 1.16.0 on the phone.
+
+- **While a song is sung**: change the key, skip an instrumental part, turn the original singer on, off or down, pause, jump in the song, finish and see the score.
+- **The next songs**: look for a song in your library and sing it now, or reserve it. The list of reservations shows the songs in their order, on the phone and on this computer, and the next one begins by itself.
+
+In the phone's app it is on the Library page while this computer's library is in use, and in the **⋯** menu beside this computer on the **Network** page. A phone without the app opens the address shown under **Settings → Network** in its browser and finds a tab for Karaoke there. **Let paired computers control this player** has to be on, on the same page.
+
+Other add-ons can have a remote of this kind too: see "A remote" in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md).
 
 ## Download
 

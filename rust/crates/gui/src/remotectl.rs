@@ -15,15 +15,18 @@
 //!   now, remove one), and a search of its library (Play, Play Next, Add to Queue).  Every
 //!   request runs in one worker thread per player, in order; its state is asked for every
 //!   second while the page is shown.
+//! * 2.60: the add-ons that have a remote (Karaoke) are worked from there too (`addonremote.rs`).
 
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use egui::{RichText, Ui};
+use realhires::addonremote::Offered;
 use realhires::remote::{self, Command, Found, Hub, Link, Player as RemotePlayer, Status};
 use realhires::{netshare, tr, upnp};
 
+use crate::addonremote::AddonRemote;
 use crate::icons::Icon;
 use crate::look::{self, Palette};
 use crate::player::{Page, Player};
@@ -54,6 +57,8 @@ pub(crate) enum Job {
     Command(String, Command),
     Search(String, String),
     Cover(String, String),
+    /// 2.60: which of its add-ons have a remote (`addonremote.rs`)
+    AddOns(String),
 }
 
 enum Msg {
@@ -64,6 +69,7 @@ enum Msg {
     Done(String, Result<(), String>),
     Found(String, Result<Found, String>),
     Cover(String, String, Option<egui::ColorImage>),
+    AddOns(String, Result<Vec<Offered>, String>),
 }
 
 /// The page of one player to control.
@@ -115,6 +121,12 @@ pub struct RemoteCtl {
     /// the players found at the last search of the Network page
     pub players: Vec<RemotePlayer>,
     pub views: HashMap<String, View>,
+    /// 2.60: the remote of a player's add-on shown last, and when each player was asked which
+    /// add-ons it has (`addonremote.rs`)
+    pub addon: Option<AddonRemote>,
+    pub(crate) addons_asked: HashMap<String, Instant>,
+    /// (tests) the rows of them on a player's page
+    pub addon_rows: Vec<(String, egui::Rect)>,
     my_id: Option<String>,
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
@@ -139,6 +151,9 @@ impl Default for RemoteCtl {
             config: None,
             players: vec![],
             views: HashMap::new(),
+            addon: None,
+            addons_asked: HashMap::new(),
+            addon_rows: vec![],
             my_id: None,
             tx,
             rx,
@@ -152,7 +167,7 @@ pub(crate) fn clock(seconds: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-fn decode(png: &[u8]) -> Option<egui::ColorImage> {
+pub(crate) fn decode(png: &[u8]) -> Option<egui::ColorImage> {
     let rgba = image::load_from_memory(png).ok()?.to_rgba8();
     Some(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
 }
@@ -168,6 +183,7 @@ fn worker(base: String, location: String, jobs: mpsc::Receiver<Job>, tx: mpsc::S
                 let png = remote::cover(&base, &token, &code).unwrap_or_default();
                 Msg::Cover(location.clone(), code, decode(&png))
             }
+            Job::AddOns(token) => Msg::AddOns(location.clone(), remote::status(&base, &token).map(|s| s.addons)),
         };
         if tx.send(msg).is_err() {
             return;
@@ -309,6 +325,7 @@ impl Player {
         self.link.leave(&key);
         self.state.remote_links.retain(|l| l.location != location && (udn.is_empty() || l.udn != udn));
         self.remote.views.remove(location);
+        self.remote.addon = None;
         self.save_state();
     }
 
@@ -330,6 +347,7 @@ impl Player {
         let h = Hub::new(&self.share_name(), self.state.remote_paired.clone());
         let ctx = self.ctx.clone();
         h.set_waker(move || ctx.request_repaint());
+        h.set_addons(self.addons.list.bridge.clone()); // 2.60: their remotes
         self.remote.hub = Some(h.clone());
         self.remote.page_language = ""; // (its page gets the texts at the next tick)
         h
@@ -341,6 +359,7 @@ impl Player {
         while let Ok(msg) = self.remote.rx.try_recv() {
             self.remote_message(msg);
         }
+        self.far_addons_tick(); // 2.60
         // 2.29: the phone's page speaks the app's language
         let lang = realhires::i18n::language();
         if let Some(h) = self.remote.hub.as_ref().filter(|_| self.remote.page_language != lang) {
@@ -528,6 +547,7 @@ impl Player {
                                 self.state_dirty = true;
                             }
                         }
+                        self.far_addons_heard(&location, s.addons);
                     }
                     Err(e) => self.remote_failed(&location, e),
                 }
@@ -546,6 +566,10 @@ impl Player {
                     self.remote_failed(&location, remote::NOT_PAIRED.to_string());
                 }
             }
+            Msg::AddOns(location, Ok(addons)) => self.far_addons_heard(&location, addons),
+            // (it lets nobody work it now; whatever else is wrong is told where it matters)
+            Msg::AddOns(location, Err(e)) if e == remote::NOT_CONTROLLED => self.far_addons_heard(&location, vec![]),
+            Msg::AddOns(..) => {}
             Msg::Cover(location, code, picture) => {
                 let ctx = self.ctx.clone();
                 let v = self.remote_view(&location);
@@ -566,7 +590,8 @@ impl Player {
                 self.remote_forget(location);
                 self.link.adding = true;
                 self.link.error = tr!("{name} no longer accepts this device. Pair them again.", name = name).to_string();
-                if matches!(&self.page, Page::Network(k) if *k == remote_key(location)) {
+                let its = |k: &str| k == remote_key(location) || crate::addonremote::is_addon_key(k).is_some_and(|(_, l)| l == location);
+                if matches!(&self.page, Page::Network(k) if its(k)) {
                     self.go(Page::Network(String::new()));
                 }
                 return;
@@ -616,6 +641,7 @@ impl Player {
             volume_fixed: self.scanner.cfg.bit_perfect,
             up_next,
             up_next_count: count,
+            addons: vec![], // (the hub knows them itself)
         }
     }
 

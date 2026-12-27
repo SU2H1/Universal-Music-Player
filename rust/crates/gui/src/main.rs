@@ -30,6 +30,9 @@ mod addoncalls; // 2.56: what add-ons ask the player for
 mod addonpage; // 2.56: an add-on's page and its panel beside the pages
 mod addonpanel; // 2.42: an add-on's window
 mod addonpictures; // 2.56: the pictures add-ons show
+mod addonremote; // 2.60: the remote of a paired player's add-on
+#[cfg(test)]
+mod addonremote260;
 #[cfg(test)]
 mod addons256;
 mod addonscene; // 2026-12-22: what an add-on shows when an album is clicked

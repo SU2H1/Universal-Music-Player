@@ -464,7 +464,11 @@ impl Player {
             LibraryEntry { icon, name, count: tr!("Add-on").to_string(), page: Page::Addon(id) }
         }).collect();
         out.splice(at..at, addons);
-        self.arrange_library_entries(out) // 2.5: the entries the layout shows, in its order
+        let mut out = self.arrange_library_entries(out); // 2.5: the entries the layout shows, in its order
+        // 2.60: the remotes of the computer whose library is in use, beside the network it is reached by
+        let at = out.iter().position(|e| matches!(e.page, Page::Network(_))).map_or(0, |i| i + 1);
+        out.splice(at..at, self.far_addon_entries());
+        out
     }
 
     /// Entries after the fifteen: the custom tabs (2.3), with their songs.

@@ -11,8 +11,9 @@ use std::fmt::Write as _;
 
 use crate::pyfmt::repr_float;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Value {
+    #[default]
     Null,
     Bool(bool),
     Int(i64),

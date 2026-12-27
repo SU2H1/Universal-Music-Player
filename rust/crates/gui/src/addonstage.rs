@@ -14,6 +14,7 @@
 //! often it needs a new picture, so that one that stands for hours costs next to nothing.
 //! 2.57: a video that goes along with the song (`Background::follow`; `videofile.rs`) fills it
 //! behind the shapes, and the blurred cover until its first picture is there.
+//! 2.60: the remote of an add-on of another player (`addonremote.rs`) is drawn with them too.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -94,12 +95,14 @@ pub(crate) struct Hands {
     /// 2.56: the add-on whose picture it is, and which of its pictures ("": the stage)
     pub addon: String,
     pub salt: String,
+    /// 2.60: the picture is of an add-on of another player, which has the covers too
+    pub away: Option<crate::addonremote::Covers>,
     /// the slider the user moves or just moved, where to, and whether it is still held
-    slider: Option<(String, f32, bool)>,
+    pub slider: Option<(String, f32, bool)>,
     /// what is typed in each field shown
     fields: HashMap<String, String>,
     /// how far each part shown was scrolled
-    scroll: Vec<(String, f32)>,
+    pub scroll: Vec<(String, f32)>,
     /// messages for the add-on
     pub told: Vec<Value>,
     /// (tests) where each was drawn last, by key
@@ -638,7 +641,7 @@ fn still_back(p: &Player, painter: &Painter, r: Rect, st: &mut StageUi, file: Op
     }
 }
 
-fn colour(c: &Colour) -> Color32 {
+pub(crate) fn colour(c: &Colour) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
 }
 
@@ -716,7 +719,10 @@ pub(crate) fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, ha
         Shape::Cover { x, y, w, h, round, song } => {
             let r = area(x, y, w, h);
             if ui.clip_rect().intersects(r) {
-                let tex = player.song_cover(song);
+                let tex = match &mut hands.away {
+                    Some(covers) => covers.of(song, r.size().max_elem() * ui.ctx().pixels_per_point()),
+                    None => player.song_cover(song),
+                };
                 cover(ui.painter(), r, tex.as_ref(), "", round.min(255.0) as u8);
             }
         }
@@ -757,6 +763,9 @@ pub(crate) fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, ha
             // (easier to hit than the line is thick)
             let resp = ui.interact(r.expand2(vec2(6.0, ((26.0 - h) / 2.0).max(0.0))), id(key), Sense::click_and_drag());
             hands.rects.insert(key.clone(), r);
+            if crate::phone::is_phone(ui.ctx()) {
+                player.phone.no_swipe.push(r.expand2(vec2(12.0, 16.0))); // (a finger on it moves it, not the page)
+            }
             named(&resp, egui::Role::Slider, tip);
             let mine = hands.slider.as_ref().filter(|s| s.0 == *key).cloned();
             let mut at = mine.as_ref().map_or(*value, |s| s.1);
@@ -795,6 +804,7 @@ pub(crate) fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, ha
             let weak = RichText::new(hint.as_str()).font(font.clone()).color(colour(fill).gamma_multiply(0.55));
             let edit = egui::TextEdit::singleline(text).id(id(key)).frame(Frame::NONE).font(font).text_color(colour(fill)).hint_text(weak).desired_width(*w);
             let resp = inner.add(edit);
+            crate::phone::keep_in_view(&resp);
             if new && *focus {
                 resp.request_focus();
             }
