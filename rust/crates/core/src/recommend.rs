@@ -53,6 +53,7 @@ use crate::learn::{self, Strengths};
 use crate::moods::Mood;
 use crate::musiclib::{artist_pieces, Track};
 use crate::pyunicode::{casefold, strip};
+use crate::samename;
 use crate::stats::{counted, local_parts, Play};
 
 /// a play's weight halves every 60 days
@@ -321,13 +322,15 @@ pub fn song_stats(plays: &[Play], liked: &[String], disliked: &[String], now: f6
 // --------------------------------------------------------------- artists ---
 
 /// The artist a song counts for in the mixes' limits: the first name of its artist
-/// field (else of its album artist), in any case; "" without one.
+/// field (else of its album artist), in any case; "" without one.  2.62: two artists with the
+/// same name are two (`samename.rs`).
 pub fn artist_key(t: &Track) -> String {
     let mut pieces = artist_pieces(&t.artist);
     if pieces.is_empty() {
         pieces = artist_pieces(&t.album_artist);
     }
-    pieces.first().map(|p| casefold(p)).unwrap_or_default()
+    let first = samename::page_names(pieces.into_iter().take(1).collect(), t);
+    first.first().map(|p| casefold(p)).unwrap_or_default()
 }
 
 /// The album a song belongs to for New For You ("" without an album tag).

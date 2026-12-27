@@ -1102,6 +1102,14 @@ pub fn normalize_name(name: &str) -> String {
     strip(&base).to_string()
 }
 
+/// A title to search a catalogue for: without what is in brackets, "feat. …" and "- 2011
+/// Remaster" (as `normalize_name()`), its punctuation kept; the title itself when nothing is left.
+pub(crate) fn search_title(title: &str) -> String {
+    let cut = sub_version(&sub_feat(&sub_brackets(&casefold(title))));
+    let cut = cut.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cut.is_empty() { strip(title).to_string() } else { cut }
+}
+
 pub(crate) fn same_artist(a: &str, b: &str) -> bool {
     let (na, nb) = (normalize_name(a), normalize_name(b));
     if na.is_empty() || nb.is_empty() {
@@ -1291,7 +1299,7 @@ fn read_head(path: &str, size: u64) -> String {
 }
 
 /// A song's lyrics (as `read_lyrics_file()` gave them) as a lyrics file next to `path`, unless
-/// there is one of that kind already (2.61.0: the song was turned back into AAC, and lyrics are
+/// there is one of that kind already (2.63.0: the song was turned back into AAC, and lyrics are
 /// read out of MP3 and FLAC files only).
 pub fn keep_beside(path: &str, status: Status, text: &str) {
     let file = sidecar(path, if status == Status::Plain { ".txt" } else { ".lrc" });

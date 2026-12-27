@@ -1,4 +1,4 @@
-//! 2.61.0 (the user's report: some songs of an album "are fake while some are real", though all
+//! 2.63.0 (the user's report: some songs of an album "are fake while some are real", though all
 //! were made from AAC, and "let's have app convert to original format"): a lossless file made
 //! from AAC is found by AAC's own steps, and Fix turns it back into AAC without encoding it
 //! again, with its tags, picture and lyrics, and with what the library knows of the song.
@@ -20,7 +20,7 @@ use realhires::{covers, embed, playerstate, probe, profiles, tagedit};
 fn base() -> &'static PathBuf {
     static BASE: OnceLock<PathBuf> = OnceLock::new();
     BASE.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("realhires-aac261-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("realhires-aac263-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("REALHIRES_RESULTS", dir.join("results.sqlite"));
@@ -145,7 +145,7 @@ fn a_song_made_from_aac_becomes_aac_again() {
     assert_eq!((cover.kind, cover.data), ("embedded", picture));
     assert_eq!(std::fs::read_to_string(dir.join("song.lrc")).unwrap().trim(), "[00:01.00]la la");
     let library = Library::open(None).unwrap();
-    let mine: Vec<_> = library.tracks().into_iter().filter(|t| t.path.contains("aac261")).collect();
+    let mine: Vec<_> = library.tracks().into_iter().filter(|t| t.path.contains("aac263")).collect();
     assert_eq!(mine.iter().map(|t| (t.path.as_str(), t.added)).collect::<Vec<_>>(), [(new.as_str(), added)]);
     let (head, lines) = fix::done_summary(&[done], 0, &|v| v.to_string());
     assert_eq!(head, "Turned 1 file back into AAC");

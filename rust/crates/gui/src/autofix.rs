@@ -28,7 +28,7 @@ use crate::work::{self, Stamp};
 
 /// How long closing the app waits for the songs being converted.
 const CLOSE_WAIT: Duration = Duration::from_secs(8);
-/// While a run goes on, the player reads the songs replaced so far again this often (2.61:
+/// While a run goes on, the player reads the songs replaced so far again this often (2.63:
 /// hundreds of songs turned back into AAC take hours).
 const READ_AGAIN: Duration = Duration::from_secs(30);
 
@@ -148,7 +148,7 @@ impl App {
         let mut todo: Vec<FileResult> =
             scanned.into_iter().filter(|r| ours(&r.path) && plan_fix(r, cfg).is_ok()).collect();
         let ask = mode.starts_with("Ask");
-        // (2.61: a song that could not go back to AAC is not tried again at every start)
+        // (2.63: a song that could not go back to AAC is not tried again at every start)
         todo.retain(|r| r.aac.is_none() || !self.fix_offered(&r.path));
         let replace = cfg.fix_output.starts_with("Replace");
         let delete = replace && cfg.fix_backup.starts_with("Delete");
@@ -205,7 +205,7 @@ impl App {
     }
 
     /// A file was not fixed: one whose AAC values cannot be read back is left alone by the
-    /// automatic check from now on, as it is (2.61).
+    /// automatic check from now on, as it is (2.63).
     pub(crate) fn not_fixed(&mut self, o: &FixOutcome) {
         if o.how == "aac" {
             self.mark_fix_offered(std::slice::from_ref(&o.plan.source));

@@ -89,6 +89,8 @@ pub mod pyunicode;
 pub mod rail;
 pub mod recommend;
 pub mod report;
+// 2.62: two artists with the same name kept apart
+pub mod samename;
 pub mod settings;
 pub mod smarttabs;
 pub mod smaller;

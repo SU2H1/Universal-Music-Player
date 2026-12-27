@@ -350,6 +350,11 @@ impl Player {
     /// The box of the page shown, `BOX_W` wide, where the caller's layout puts it: a
     /// magnifier, the text (a hint while empty) and, with text, × to clear it.
     pub fn page_search_box(&mut self, ui: &mut Ui, pal: &Palette) {
+        self.page_search_box_of(ui, pal, BOX_W);
+    }
+
+    /// The same, `width` wide (2.61: narrower where the buttons beside it leave less room).
+    pub fn page_search_box_of(&mut self, ui: &mut Ui, pal: &Palette, width: f32) {
         let page = self.page.clone();
         let id = egui::Id::unique(("page-search", &page));
         let mut text = self.page_search.texts.get(&page).cloned().unwrap_or_default();
@@ -371,7 +376,7 @@ impl Player {
         let edit = egui::TextEdit::singleline(&mut text)
             .id(id)
             .hint_text(tr!("Filter"))
-            .desired_width(BOX_W)
+            .desired_width(width)
             .margin(Margin { left: 26, right: 24, top: 5, bottom: 5 });
         let resp = ui.add(edit);
         if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {

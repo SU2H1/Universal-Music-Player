@@ -972,7 +972,7 @@ pub fn history_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
         .filter(|a| !a.session.is_empty())
         .map(|a| (a.id.clone(), tr!("{service}: {user}", service = a.service_name(), user = a.user)))
         .collect();
-    let artists_here: std::collections::HashSet<String> = p.lib.groups("artists").iter().map(|g| realhires::textmatch::fold(&g.name)).collect();
+    let artists_here: std::collections::HashSet<String> = p.lib.groups("artists").iter().map(|g| realhires::textmatch::fold(&crate::samenames::shown_name(&g.name))).collect();
     egui::Window::new(tr!("Listening History"))
         .id(egui::Id::unique("player-listening-history"))
         

@@ -1,6 +1,6 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.61.0
+## What's new in 2.63.0
 
 ### Songs made from AAC are found, and go back to AAC
 
@@ -13,12 +13,6 @@ A lossless file that was made from an AAC file is not lossless, but **Quality Ch
 - This is for AAC at 44.1 and 48 kHz with one or two channels. It does not work for MP3, or for songs whose volume or sound was changed after AAC; Fix leaves those as they are and says why.
 
 How it works, and what it cannot do, is in the [README](https://github.com/SU2H1/Universal-Music-Player#songs-made-from-aac).
-
-### Fixed
-
-- Opening the first linked music video no longer stops the window for some seconds on Windows, and no white page flashes before it.
-- The search field of an add-on can be read in a light theme.
-- Add-ons that ask for a song's lyrics get those of another computer's songs too, for example Karaoke.
 
 ## Download
 

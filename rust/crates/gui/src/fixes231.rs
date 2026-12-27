@@ -438,11 +438,11 @@ fn featured_artists_are_links_of_their_own_231() {
     }
     assert!(!names.iter().any(|x| x.contains("feat")), "no page for a whole field: {names:?}");
     // Your Stats, Most Played and the calendar: each artist of the field its own link
-    let spans = p.artist_spans(night, night);
+    let spans = p.artist_spans(night, night, None);
     let linked: Vec<(&str, Option<StatsLink>)> = spans.iter().map(|(a, b, l)| (&night[*a..*b], l.clone())).collect();
     let want: Vec<(&str, Option<StatsLink>)> = four.iter().map(|n| (*n, Some(StatsLink::Open(Page::Group("artists", n.to_string()))))).collect();
     assert_eq!(linked, want);
-    let spans = p.artist_spans(rain, rain);
+    let spans = p.artist_spans(rain, rain, None);
     assert_eq!(spans.iter().map(|(a, b, _)| &rain[*a..*b]).collect::<Vec<_>>(), ["Drake", "Rihanna"]);
     // Now Playing: four links, and a click on a featured one opens its page
     p.play_list(vec![list[0].clone()], Some(&list[0]), "Night");

@@ -6,7 +6,7 @@
 //! the same frame grid gets the rounded values back, only blurred by the 16-bit rounding of
 //! the lossless file.  Real recordings show no such steps on any grid.
 //!
-//! The Quality Check looks for it in every lossless file (2.61.0): the spectral test alone
+//! The Quality Check looks for it in every lossless file (2.63.0): the spectral test alone
 //! misses AAC whose low-pass is soft (the user's album: 5 of 13 songs passed as genuine).
 //! `aacback` reads the values back out and `aacfile` makes an AAC file of them again.
 

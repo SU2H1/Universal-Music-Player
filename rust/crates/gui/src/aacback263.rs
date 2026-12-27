@@ -1,4 +1,4 @@
-//! 2.61 (the test; the user's ask: "let's have app convert to original format"), headlessly in a
+//! 2.63 (the test; the user's ask: "let's have app convert to original format"), headlessly in a
 //! 1024 x 768 window: the automatic check turns a song made from AAC back into AAC, and the
 //! player goes on with the new file (likes, playlists, plays, the song playing); one that
 //! cannot go back is tried once.
@@ -41,7 +41,7 @@ fn songs(dir: &Path, tmp: &Path) -> (String, String) {
 fn the_automatic_check_turns_a_song_made_from_aac_back_into_aac() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("en");
-    let tmp = std::env::temp_dir().join(format!("rhr-aacback261-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-aacback263-{}", std::process::id()));
     isolate(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let music = tmp.join("Music");

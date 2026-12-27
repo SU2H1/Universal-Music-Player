@@ -705,7 +705,7 @@ impl Drop for Released {
 
 static RENAMED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-/// Fix has put the song `old` under the name `new` (2.61: an AAC file in the place of a FLAC).
+/// Fix has put the song `old` under the name `new` (2.63: an AAC file in the place of a FLAC).
 /// Said before the player takes the song up again, which knows it by its old name.
 pub fn note_renamed(old: &str, new: &str) {
     RENAMED.lock().unwrap_or_else(|e| e.into_inner()).push((old.to_string(), new.to_string()));

@@ -640,14 +640,7 @@ impl Player {
         // the album's name and its artists, each a link (several artists: each its own)
         let title = elided(ui, tr_name(&album.title), look::title(l.title_px as f32), white, room - disc_room);
         let title_end = o.x + pad + title.size().x;
-        let names = {
-            let v = realhires::musiclib::split_artists(&album.artist, &self.lib.known);
-            if v.is_empty() {
-                vec![album.artist.clone()]
-            } else {
-                v
-            }
-        };
+        let names = self.lib.artists_of_album(album);
         let artists = crate::pages::artist_pieces(ui, look::text(l.small_px as f32), grey, &names, room);
         let mut clicked = None;
         for (line, pieces, color) in [(l.title_y, vec![(title, Some(crate::pages::Link::Album))], white), (l.artist_y, artists, grey)] {

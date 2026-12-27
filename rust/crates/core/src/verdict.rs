@@ -73,7 +73,7 @@ impl std::fmt::Display for Verdict {
 /// verdict, flag, estimated resolution or measurement for the same file and
 /// settings.
 ///   1: Real-Hi-Res 1.7.0 to 1.11.0 (and the Rust port of 1.11.0)
-///   2: 2.61.0, songs made from AAC are found by AAC's own frames and steps (`aacsource`)
+///   2: 2.63.0, songs made from AAC are found by AAC's own frames and steps (`aacsource`)
 pub const DETECTOR_VERSION: i64 = 2;
 
 pub const FLAG_LOSSY_SOURCE: &str = "lossy-source";
@@ -172,7 +172,7 @@ pub struct FileResult {
     pub grid_bits: Option<u32>,
     pub grid_gain_db: Option<f64>,
     pub bit_usage: IntMap,
-    /// 2.61: AAC's frames found in the samples
+    /// 2.63: AAC's frames found in the samples
     pub aac: Option<AacSource>,
     pub analysed_seconds: f64,
     pub elapsed: f64,

@@ -13,7 +13,7 @@ path = "src/lib.rs"
 
 [dependencies]
 realfft = "3"
-# 2.61: the transforms of AAC's frames (aacsource.rs); realfft's own FFT, so nothing new is built
+# 2.63: the transforms of AAC's frames (aacsource.rs); realfft's own FFT, so nothing new is built
 rustfft = "6"
 # the mood analysis's network (moodnet.rs): matrix products (MIT/Apache, no dependencies outside Rust)
 matrixmultiply = "0.3"

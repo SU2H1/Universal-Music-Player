@@ -775,7 +775,7 @@ pub struct FixWindow {
     folder: String,
     format: String,
     bits: String,
-    /// what is done with songs made from AAC (2.61)
+    /// what is done with songs made from AAC (2.63)
     aac: String,
     verify: bool,
     plans: Vec<FixPlan>,

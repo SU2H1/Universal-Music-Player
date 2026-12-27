@@ -72,7 +72,7 @@ pub fn loaded(fakes: Vec<FakeFile>) {
 }
 
 /// The app renamed a file: what is known about it goes with it, behind what the new name has
-/// been judged as already (2.61: Fix checks the .m4a it made of a .flac before this is told).
+/// been judged as already (2.63: Fix checks the .m4a it made of a .flac before this is told).
 pub fn renamed(old: &str, new: &str) {
     KNOWN.with_borrow_mut(|known| {
         if let Some(mut judged) = known.remove(old) {

@@ -795,7 +795,7 @@ pub fn paths_renamed(p: &mut Player, pairs: &[(String, String)]) {
         p.likes_gen += 1;
         p.save_state();
     }
-    realhires::profiles::songs_renamed(pairs, Some(&realhires::profiles::active())); // 2.61
+    realhires::profiles::songs_renamed(pairs, Some(&realhires::profiles::active())); // 2.63
     // an open Properties or All Tags window (Tag Tools… is one of their buttons) goes on with the new names
     let moved: HashMap<&str, &str> = pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     if let Some(e) = p.edit_info.as_mut() {

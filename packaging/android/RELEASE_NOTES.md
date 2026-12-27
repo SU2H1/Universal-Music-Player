@@ -1,17 +1,13 @@
 ## What's new in <version>
 
-**Sing karaoke on your phone, without a computer.** Karaoke 1.10.0 runs in this app by itself: you sing into the phone, and it gives you the score.
+**Composers like artists.** The cards of the **Composers** page are round and show the composer's photo from Wikipedia, or an album cover where there is none. A composer's page has the photo across its top, **Shuffle**, **Play** and **+**, a short description, the albums with the composer's songs, and those songs under them.
 
-- Install it under **Settings → Add-ons → Browse add-ons…**. **Karaoke** is then on the Library page (**☰**).
-- When the first song is about to be sung, Android asks whether the app may record audio. The microphone's sound never leaves the phone, and Karaoke listens only while it is on the display.
-- You need no headphones: Karaoke takes the song from the phone's own loudspeaker out of what the microphone hears, so only your voice counts.
-- The key, the original singer, **Skip instrumental**, reservations and **Your scores** are there as on the computer. While your PC's library is in use, you can sing its songs too.
+**Photos or album covers.** You choose what the pictures of artists and composers show:
 
-The app itself uses the microphone for nothing else, and never without such an add-on.
+- **For the whole page**: the button at the right of the title on **Artists**, **Album Artists** and **Composers** switches between **Wikipedia Photos** and **Album Covers**.
+- **For one artist or composer**: **⋯ → Picture** has **Wikipedia Photo**, **Album Covers** and **Choose Photo…** for a picture of your own.
 
-**Also new:** an add-on that is made for a phone has its own screen on the Library page. Menus stay free of add-ons, as before.
-
-**Fixed:** **Install from file…** under **Settings → Add-ons** could not install an add-on from the phone's folders, such as Download.
+To find a composer who is not an artist in your library, the app also sends the title of one or two of the composer's songs to MusicBrainz. **Settings → Library → Download from the internet** decides when it looks anything up.
 
 ## Download and install
 

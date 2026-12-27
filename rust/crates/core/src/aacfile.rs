@@ -1,4 +1,4 @@
-//! A lossless song that was made from AAC turned back into an AAC file (2.61.0; the user's
+//! A lossless song that was made from AAC turned back into an AAC file (2.63.0; the user's
 //! wish: "If they are, let's have app convert to original format").
 //!
 //! `restore()` reads the song twice: once to find how every frame's window looks, once to read

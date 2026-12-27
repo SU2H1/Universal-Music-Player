@@ -125,9 +125,9 @@ impl Player {
     }
 
     /// The titles that find the artist's photo and description.
-    fn titles_of(&self, artist: &str) -> Vec<String> {
+    pub(crate) fn titles_of(&self, artist: &str) -> Vec<String> {
         let of = |kind: &str| self.lib.find_group(kind, artist).and_then(|i| self.lib.group_albums.get(kind)?.get(i));
-        KINDS.iter().find_map(|k| of(k)).map(|albums| self.artist_titles(artist, albums)).unwrap_or_default()
+        KINDS.iter().find_map(|k| of(k)).map(|albums| self.artist_titles(albums)).unwrap_or_default()
     }
 
     /// The artists of `names` whose page this song's album is not hidden from.
@@ -172,22 +172,27 @@ impl Player {
         }
     }
 
-    /// The library was read again (`read`, not shown yet): a hidden album whose name or album
-    /// artist was changed is another album now, and stays hidden where it was.  Songs that
-    /// joined an album the library had already are left to that album.
-    pub(crate) fn hidden_albums_follow(&mut self, read: &LibView) {
-        let mut keys: Vec<&String> = self.state.hidden_albums.values().flatten().collect();
+    /// The albums of `keys` that have another key in the library just read (`read`, not shown
+    /// yet) because their name or album artist was changed: (the key before, the key now).
+    pub(crate) fn albums_renamed<'a>(&self, read: &LibView, keys: impl Iterator<Item = &'a String>) -> Vec<(String, String)> {
+        let mut keys: Vec<&String> = keys.collect();
         keys.sort_unstable();
         keys.dedup();
-        let moved: Vec<(String, String)> = keys
-            .into_iter()
+        keys.into_iter()
             .filter(|k| !read.album_index.contains_key(*k))
             .filter_map(|k| {
                 let old = &self.lib.albums[*self.lib.album_index.get(k)?];
                 let new = old.tracks.iter().find_map(|t| read.album_of(&t.path))?;
                 (!self.lib.album_index.contains_key(&new.key)).then(|| (k.clone(), new.key.clone()))
             })
-            .collect();
+            .collect()
+    }
+
+    /// The library was read again (`read`, not shown yet): a hidden album whose name or album
+    /// artist was changed is another album now, and stays hidden where it was.  Songs that
+    /// joined an album the library had already are left to that album.
+    pub(crate) fn hidden_albums_follow(&mut self, read: &LibView) {
+        let moved = self.albums_renamed(read, self.state.hidden_albums.values().flatten());
         let changed = moved.iter().filter(|(old, new)| self.state.hidden_album_renamed(old, new)).count();
         if changed > 0 {
             self.save_state();

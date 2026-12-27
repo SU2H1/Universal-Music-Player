@@ -1,5 +1,5 @@
 //! Reading the values that AAC stored back out of a song's samples, and writing them as AAC
-//! frames again (2.61.0; `aacsource` finds the frame grid, `aacfile` makes the file).
+//! frames again (2.63.0; `aacsource` finds the frame grid, `aacfile` makes the file).
 //!
 //! Nothing is encoded a second time: a new encoder would round the values once more, on other
 //! steps, and lose more of the music.  In a few frames some values cannot be read back (the

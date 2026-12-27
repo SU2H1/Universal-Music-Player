@@ -51,7 +51,7 @@ impl Player {
             let group = self.lib.find_group("artists", &set.title);
             group.and_then(|g| self.lib.group_albums.get("artists")?.get(g).cloned()).unwrap_or_default()
         });
-        self.artist_icon(&set.title, albums)
+        self.artist_icon("artists", &set.title, albums)
     }
 
     /// The library beside the phone's, with tick boxes.

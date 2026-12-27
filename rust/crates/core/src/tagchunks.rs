@@ -71,7 +71,7 @@ pub fn mp4_with_tags(data: &[u8], changes: &Changes) -> Result<Vec<u8>, TagError
 }
 
 /// A new MP4 file without tags given all of a song's: the (checked) fields, its lyrics, and
-/// `others`, which iTunes has no item for, under their own names (2.61.0).
+/// `others`, which iTunes has no item for, under their own names (2.63.0).
 pub fn mp4_with_all(
     data: &[u8],
     changes: &Changes,

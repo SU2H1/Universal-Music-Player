@@ -7,7 +7,7 @@
 //! place, keeping name, tags and cover art, and the original is moved to a
 //! "Real-Hi-Res backups" folder next to it.
 //!
-//! 2.61.0: a lossless file made from AAC goes back to AAC (`aacfile`), without
+//! 2.63.0: a lossless file made from AAC goes back to AAC (`aacfile`), without
 //! being encoded again.
 
 use std::collections::{HashMap, HashSet};
@@ -95,7 +95,7 @@ pub struct FixPlan {
     pub context_before: Option<Vec<i32>>,
     /// start of the next track
     pub context_after: Option<Vec<i32>>,
-    /// 2.61: turned back into the AAC it was made from
+    /// 2.63: turned back into the AAC it was made from
     pub aac: Option<AacSource>,
 }
 
@@ -1464,7 +1464,7 @@ pub fn run_fix_in(plan: &FixPlan, cfg: &Settings, gate: &FixGate) -> FixOutcome 
         drop(closed);
         gate.temps().retain(|t| *t != tmp);
         // 2.50.4: it sounds as before, so its moods and loudness stay, as after a change of its tags
-        // (2.61: also under another name, as that of a song turned back into AAC)
+        // (2.63: also under another name, as that of a song turned back into AAC)
         if let Some((size, mtime)) = old_stamp.filter(|_| plan.replace_original && crate::musiclib::default_path().is_file()) {
             if let Ok(lib) = crate::musiclib::Library::open(None) {
                 if !same_file(&output, &plan.source) {
