@@ -1,8 +1,15 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.64.1
+## What's new in 2.65.0
 
-**The Profiles page of Settings shows its texts in full lines again.** What stands under a profile's name (whether it is in use, its plays and minutes) was squeezed into a very narrow column and broke over many lines, although the window had plenty of room. Each text now stands in one line.
+**Albums get their genres from Wikipedia.** An album's Wikipedia page names its genres, and the app now adds them to the genres in your files. If an album has several, all of them are added. They count everywhere: on the album's page, on **Genres**, on the **Song Map**, in the mixes and shuffle, and in **Your Stats**.
+
+- **Only genres of the Song Map are added.** Anything else that a page calls a genre is left out.
+- **No duplicates.** A genre that a song has already is not added again, also when it is written differently: "Hip-hop" and "hip hop", or "Hip-Hop/Rap". R&B and contemporary R&B count as one genre, and so do rap and hip hop.
+- **Your files are not changed.** Properties still shows the genre in the file.
+- **On or off:** Settings → Library → **Add the genres albums have on Wikipedia**. It is on by default, and it needs **Artist and album information from the internet**.
+
+After the update, the app looks up the genres of the albums in your library one after another in the background, so a large library takes a while. An album without a Wikipedia page keeps the genres in its files.
 
 ## Download
 

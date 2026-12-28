@@ -225,6 +225,7 @@ impl Entry {
             album: self.album.clone(),
             album_artist: self.album_artist.clone(),
             genre: self.genre.clone(),
+            wiki_genre: String::new(),
             composer: self.composer.clone(),
             disc: self.disc,
             track: self.track,

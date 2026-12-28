@@ -11,6 +11,9 @@
 //! Wikidata item is a picture on Wikimedia Commons, downloaded at `THUMB_WIDTH` and made a
 //! square PNG (`photo_png()`), kept with its author and licence for the credit shown with it.
 //!
+//! 2.65: the infobox of an album's article also names its genres (`album_info()`,
+//! `article_genres()`; `wikigenres.rs` reads them), kept as entries of their own (`GENRES`).
+//!
 //! 2.61: a composer is found through one of its songs, a work on MusicBrainz that names it
 //! (`find_composer()`), else, as an artist, by name when only one has it; what follows is the
 //! same as for an artist.
@@ -26,6 +29,7 @@
 //!
 //! Written for Universal Music Player against the services' published APIs.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -38,6 +42,7 @@ use crate::lyrics::{self, normalize_name, Transport, TransportError};
 use crate::musicbrainz::{self, MbError, MusicBrainzClient};
 use crate::samename;
 use crate::tagedit::clean_value;
+use crate::wikigenres::{self, Named};
 
 /// Tests: one server for MusicBrainz (`/ws/2/…`), Wikidata (`/wikidata/w/api.php`),
 /// Wikipedia (`/<lang>wiki/w/api.php`) and Commons (`/commons/w/api.php`).
@@ -73,6 +78,9 @@ pub const ALBUM: &str = "album";
 pub const ARTIST: &str = "artist";
 /// 2.61: a composer who is not an artist of the library (one who is has the artist's entry)
 pub const COMPOSER: &str = "composer";
+/// 2.65: what an album's article names as its genres (`wikigenres.rs`; the album's key is
+/// `genres_key()`)
+pub const GENRES: &str = "genres";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WebError {
@@ -668,25 +676,23 @@ fn links_of(mb: &mut MusicBrainzClient, entity: &str, id: &str) -> Result<Links,
 
 // --------------------------------------------------------------- Wikimedia ---
 
-/// The article about Wikidata item `qid` in the first of `langs` that has one.
-pub fn sitelink(
+/// The articles about Wikidata item `qid` in those of `langs` that have one, in their order.
+pub fn sitelinks(
     wiki: &mut WikiClient,
     src: &Sources,
     qid: &str,
     langs: &[&str],
-) -> Result<Option<(String, String)>, WebError> {
+) -> Result<Vec<(String, String)>, WebError> {
     let filter = langs.iter().map(|l| format!("{l}wiki")).collect::<Vec<_>>().join("|");
     let params = [("action", "wbgetentities"), ("ids", qid), ("props", "sitelinks"), ("sitefilter", filter.as_str())];
-    let Some(data) = wiki.get_json(&src.wikidata, &params)? else { return Ok(None) };
-    Ok(sitelink_of(&data, qid, langs))
+    let Some(data) = wiki.get_json(&src.wikidata, &params)? else { return Ok(vec![]) };
+    Ok(sitelinks_of(&data, qid, langs))
 }
 
-pub fn sitelink_of(data: &Value, qid: &str, langs: &[&str]) -> Option<(String, String)> {
-    let links = data.get("entities")?.get(qid)?.get("sitelinks")?;
-    langs.iter().find_map(|l| {
-        let t = text(links.get(&format!("{l}wiki")).and_then(|s| s.get("title")));
-        (!t.is_empty()).then(|| (l.to_string(), t))
-    })
+pub fn sitelinks_of(data: &Value, qid: &str, langs: &[&str]) -> Vec<(String, String)> {
+    let links = data.get("entities").and_then(|e| e.get(qid)).and_then(|q| q.get("sitelinks"));
+    let title = |l: &&str| text(links.and_then(|x| x.get(&format!("{l}wiki"))).and_then(|s| s.get("title")));
+    langs.iter().map(|l| (l.to_string(), title(l))).filter(|(_, t)| !t.is_empty()).collect()
 }
 
 /// The file name of item `qid`'s image (P18) on Commons: a preferred one, else the first
@@ -711,33 +717,41 @@ pub fn image_of(data: &Value) -> Option<String> {
     ranked("preferred").or_else(|| ranked("normal"))
 }
 
-/// The introduction of an article as plain text, and the article's title (after redirects).
-pub fn extract(
-    wiki: &mut WikiClient,
-    src: &Sources,
-    lang: &str,
-    title: &str,
-) -> Result<Option<(String, String)>, WebError> {
-    let params = [
+/// An article: its introduction as plain text, its title (after redirects) and, when asked
+/// for (2.65), the wikitext of its lead section, with the infobox.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Article {
+    pub title: String,
+    pub intro: String,
+    pub wikitext: String,
+}
+
+/// The article called `title` in the Wikipedia of `lang`; `lead`: with its wikitext.
+fn article(wiki: &mut WikiClient, src: &Sources, lang: &str, title: &str, lead: bool) -> Result<Option<Article>, WebError> {
+    let mut params = vec![
         ("action", "query"),
         ("formatversion", "2"),
-        ("prop", "extracts"),
+        ("prop", if lead { "extracts|revisions" } else { "extracts" }),
         ("exintro", "1"),
         ("explaintext", "1"),
         ("redirects", "1"),
         ("titles", title),
     ];
+    if lead {
+        params.extend([("rvprop", "content"), ("rvslots", "main"), ("rvsection", "0")]);
+    }
     let Some(data) = wiki.get_json(&src.wikipedia(lang), &params)? else { return Ok(None) };
-    Ok(extract_of(&data))
+    Ok(article_of(&data))
 }
 
-pub fn extract_of(data: &Value) -> Option<(String, String)> {
+pub fn article_of(data: &Value) -> Option<Article> {
     let page = objects(data.get("query").and_then(|q| q.get("pages"))).next()?;
     if page.get("missing").is_some_and(Value::truthy) || page.get("invalid").is_some_and(Value::truthy) {
         return None;
     }
-    let t = page.get("extract").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    (!t.is_empty()).then(|| (t, text(page.get("title"))))
+    let intro = page.get("extract").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let wikitext = wikigenres::wikitext_of(data).unwrap_or_default();
+    (!intro.is_empty() || !wikitext.is_empty()).then(|| Article { title: text(page.get("title")), intro, wikitext })
 }
 
 /// A picture on Commons: where to download it, its page, its author and licence.
@@ -845,8 +859,17 @@ pub struct About {
     pub url: String,
 }
 
+/// 2.65: what an album's article names as its genres, and the article.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AlbumGenres {
+    pub names: Vec<Named>,
+    pub lang: String,
+    pub title: String,
+}
+
 /// The description of `album` by `artist` from Wikipedia, in the first of `langs` that has
-/// an article about it; None when the album or its article is not found.
+/// an article about it, and (2.65, with `genres`) the genres in its article in the first of
+/// `wikigenres::LANGS` that names some; None for what is not found.
 pub fn album_info(
     mb: &mut MusicBrainzClient,
     wiki: &mut WikiClient,
@@ -854,28 +877,131 @@ pub fn album_info(
     album: &str,
     artist: &str,
     langs: &[&str],
-) -> Result<Option<About>, WebError> {
-    let Some(group) = find_release_group(mb, album, artist)? else { return Ok(None) };
+    genres: bool,
+) -> Result<(Option<About>, Option<AlbumGenres>), WebError> {
+    let Some(group) = find_release_group(mb, album, artist)? else { return Ok((None, None)) };
     let links = links_of(mb, "release-group", &group.id)?;
-    describe(wiki, src, &links, langs)
+    if !genres {
+        return Ok((describe(wiki, src, &links, langs)?, None));
+    }
+    let mut all = langs.to_vec();
+    all.extend(wikigenres::LANGS.iter().filter(|l| !langs.contains(l)));
+    let articles = articles_of(wiki, src, &links, &all)?;
+    let titled = |l: &&str| articles.iter().find(|(x, _)| x == *l).cloned();
+    let wanted: Vec<(String, String)> = wikigenres::LANGS.iter().filter_map(|l| titled(&l)).collect();
+    let mut about = None;
+    let mut seen: Option<(String, Article)> = None;
+    if let Some((lang, title)) = langs.iter().find_map(|l| titled(&l)) {
+        // (one request for both where it is the article asked for the genres first)
+        let lead = wanted.first().is_some_and(|(l, _)| *l == lang);
+        if let Some(a) = article(wiki, src, &lang, &title, lead)? {
+            about = about_of(&lang, &a);
+            seen = lead.then_some((lang, a));
+        }
+    }
+    for (lang, title) in wanted {
+        let a = match seen.take() {
+            Some((l, a)) if l == lang => Some(a),
+            _ => article(wiki, src, &lang, &title, true)?,
+        };
+        if let Some(found) = a.map(|a| genres_of(wiki, src, &lang, &a)).transpose()?.flatten() {
+            return Ok((about, Some(found)));
+        }
+    }
+    Ok((about, None))
+}
+
+/// 2.65: the genres of the album that the article `title` in `lang` is about (its description
+/// was found before, so MusicBrainz need not be asked again): the English article's, else its own.
+pub fn article_genres(wiki: &mut WikiClient, src: &Sources, lang: &str, title: &str) -> Result<Option<AlbumGenres>, WebError> {
+    if lang != "en" {
+        if let Some(t) = english_titles(wiki, src, lang, title)?.remove(title) {
+            let found = article(wiki, src, "en", &t, true)?.map(|a| genres_of(wiki, src, "en", &a)).transpose()?.flatten();
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+    }
+    match article(wiki, src, lang, title, true)? {
+        Some(a) => genres_of(wiki, src, lang, &a),
+        None => Ok(None),
+    }
+}
+
+/// The titles of the English articles about what the articles `titles` ("a|b") in `lang` are about.
+fn english_titles(wiki: &mut WikiClient, src: &Sources, lang: &str, titles: &str) -> Result<HashMap<String, String>, WebError> {
+    let params = [
+        ("action", "query"),
+        ("formatversion", "2"),
+        ("prop", "langlinks"),
+        ("lllang", "en"),
+        ("lllimit", "max"),
+        ("redirects", "1"),
+        ("titles", titles),
+    ];
+    Ok(wiki.get_json(&src.wikipedia(lang), &params)?.map(|d| wikigenres::english_titles(&d)).unwrap_or_default())
+}
+
+/// The genres in the infobox of an article, None when it names none; what a Japanese article
+/// links to gets the title of the English article about it.
+fn genres_of(wiki: &mut WikiClient, src: &Sources, lang: &str, a: &Article) -> Result<Option<AlbumGenres>, WebError> {
+    let mut names = wikigenres::infobox_genres(&a.wikitext);
+    if names.is_empty() {
+        return Ok(None);
+    }
+    if lang != "en" {
+        let mut ask: Vec<&str> = vec![];
+        for g in names.iter().filter(|g| !g.english && !g.target.is_empty()) {
+            if !ask.contains(&g.target.as_str()) {
+                ask.push(&g.target);
+            }
+        }
+        if !ask.is_empty() {
+            let english = english_titles(wiki, src, lang, &ask.join("|"))?;
+            for g in names.iter_mut().filter(|g| !g.english) {
+                if let Some(t) = english.get(&g.target) {
+                    (g.target, g.english) = (t.clone(), true);
+                }
+            }
+        }
+    }
+    Ok(Some(AlbumGenres { names, lang: lang.into(), title: a.title.clone() }))
+}
+
+/// The articles that `links` lead to in `langs`: MusicBrainz's own links to Wikipedia, else
+/// those of the Wikidata item (language, title).
+fn articles_of(wiki: &mut WikiClient, src: &Sources, links: &Links, langs: &[&str]) -> Result<Vec<(String, String)>, WebError> {
+    let mut out: Vec<(String, String)> = vec![];
+    for l in langs {
+        out.extend(links.wikipedia.iter().find(|(x, _)| x == l).cloned());
+    }
+    if let Some(q) = links.wikidata.as_deref().filter(|_| out.len() < langs.len()) {
+        for (lang, title) in sitelinks(wiki, src, q, langs)? {
+            if !out.iter().any(|(l, _)| *l == lang) {
+                out.push((lang, title));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The description in the article that `links` lead to (a Wikipedia link of MusicBrainz in
 /// one of `langs`, else the Wikidata item's article), in the first of `langs` that has one.
 fn describe(wiki: &mut WikiClient, src: &Sources, links: &Links, langs: &[&str]) -> Result<Option<About>, WebError> {
-    let mut article = langs.iter().find_map(|l| links.wikipedia.iter().find(|(x, _)| x == l).cloned());
-    if article.is_none() {
+    let mut found = langs.iter().find_map(|l| links.wikipedia.iter().find(|(x, _)| x == l).cloned());
+    if found.is_none() {
         if let Some(q) = &links.wikidata {
-            article = sitelink(wiki, src, q, langs)?;
+            found = sitelinks(wiki, src, q, langs)?.into_iter().next();
         }
     }
-    let Some((lang, title)) = article else { return Ok(None) };
-    let Some((intro, title)) = extract(wiki, src, &lang, &title)? else { return Ok(None) };
-    let text = concise(&intro);
-    if text.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(About { url: article_url(&lang, &title), text, lang, title }))
+    let Some((lang, title)) = found else { return Ok(None) };
+    Ok(article(wiki, src, &lang, &title, false)?.and_then(|a| about_of(&lang, &a)))
+}
+
+/// The description an article gives.
+fn about_of(lang: &str, a: &Article) -> Option<About> {
+    let text = concise(&a.intro);
+    (!text.is_empty()).then(|| About { url: article_url(lang, &a.title), text, lang: lang.into(), title: a.title.clone() })
 }
 
 /// An artist's photo: a square PNG and its credit.
@@ -1025,6 +1151,12 @@ impl Entry {
         }
     }
 
+    /// 2.65: an album's genres, as its article names them.
+    pub fn genres(g: &AlbumGenres, time: f64) -> Entry {
+        let url = article_url(&g.lang, &g.title);
+        Entry { found: true, text: wikigenres::to_text(&g.names), lang: g.lang.clone(), title: g.title.clone(), url, time, ..Default::default() }
+    }
+
     pub fn none(time: f64) -> Entry {
         Entry { time, ..Default::default() }
     }
@@ -1053,6 +1185,11 @@ fn artist_part(name: &str) -> String {
 /// languages asked for).
 pub fn album_key(artist: &str, album: &str, langs: &[&str]) -> String {
     format!("{}\u{1f}{}\u{1f}{}", key_part(artist), key_part(album), langs.join(","))
+}
+
+/// 2.65: the store's key of an album's genres: its artist and title, in whatever language.
+pub fn genres_key(artist: &str, album: &str) -> String {
+    format!("{}\u{1f}{}", key_part(artist), key_part(album))
 }
 
 /// The store's key of an artist (its name, as names are compared, and the languages asked
@@ -1148,6 +1285,16 @@ impl InfoStore {
                 e.time
             ],
         );
+    }
+
+    /// 2.65: every album's genres found so far, by `genres_key()`.
+    pub fn album_genres(&self) -> HashMap<String, Vec<Named>> {
+        let read = || -> rusqlite::Result<HashMap<String, Vec<Named>>> {
+            let mut q = self.db.prepare("SELECT key, text FROM webinfo WHERE kind = ? AND found != 0")?;
+            let rows = q.query_map([GENRES], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())))?;
+            rows.map(|r| r.map(|(key, text)| (key, wikigenres::from_text(&text)))).collect()
+        };
+        read().unwrap_or_default()
     }
 
     /// Keep what was found about an artist or composer (`kind`): its entry, and its photo
@@ -1386,8 +1533,8 @@ mod tests {
         let site = obj(
             r#"{"entities":{"Q1":{"id":"Q1","sitelinks":{"enwiki":{"site":"enwiki","title":"Night Drive (album)"}}}}}"#,
         );
-        assert_eq!(sitelink_of(&site, "Q1", &["ja", "en"]), Some(("en".into(), "Night Drive (album)".into())));
-        assert_eq!(sitelink_of(&site, "Q1", &["ja"]), None);
+        assert_eq!(sitelinks_of(&site, "Q1", &["ja", "en"]), vec![("en".to_string(), "Night Drive (album)".to_string())]);
+        assert_eq!(sitelinks_of(&site, "Q1", &["ja"]), vec![]);
         let claims = obj(r#"{"claims":{"P18":[
                 {"mainsnak":{"snaktype":"value","datavalue":{"value":"Old.jpg","type":"string"}},"rank":"deprecated"},
                 {"mainsnak":{"snaktype":"value","datavalue":{"value":"Band 2019.jpg","type":"string"}},"rank":"normal"},
@@ -1398,10 +1545,10 @@ mod tests {
             r#"{"batchcomplete":true,"query":{"pages":[{"pageid":7,"ns":0,"title":"Night Drive (album)","extract":"Night Drive is an album.\nIt was made."}]}}"#,
         );
         assert_eq!(
-            extract_of(&ex),
+            article_of(&ex).map(|a| (a.intro, a.title)),
             Some(("Night Drive is an album.\nIt was made.".into(), "Night Drive (album)".into()))
         );
-        assert_eq!(extract_of(&obj(r#"{"query":{"pages":[{"ns":0,"title":"X","missing":true}]}}"#)), None);
+        assert_eq!(article_of(&obj(r#"{"query":{"pages":[{"ns":0,"title":"X","missing":true}]}}"#)), None);
         let img = obj(
             r#"{"query":{"pages":[{"ns":6,"title":"File:Band.jpg","imageinfo":[{"thumburl":"https://upload.example/960px-Band.jpg",
                 "url":"https://upload.example/Band.jpg","descriptionurl":"https://commons.example/wiki/File:Band.jpg",
@@ -1443,7 +1590,9 @@ mod tests {
             ("/enwiki/w/api.php", r#"{"query":{"pages":[{"title":"Night Drive (album)","extract":"Night Drive is the second album by The Band.\n\nMore."}]}}"#.to_string()),
         ];
         let (mut mb, mut wiki, seen) = clients(answers);
-        let got = album_info(&mut mb, &mut wiki, &src, "Night Drive", "The Band", &["ja", "en"]).unwrap().unwrap();
+        let (about, genres) = album_info(&mut mb, &mut wiki, &src, "Night Drive", "The Band", &["ja", "en"], false).unwrap();
+        assert_eq!(genres, None, "not asked for");
+        let got = about.unwrap();
         assert_eq!(got.text, "Night Drive is the second album by The Band.");
         assert_eq!((got.lang.as_str(), got.title.as_str()), ("en", "Night Drive (album)"));
         assert_eq!(got.url, "https://en.wikipedia.org/wiki/Night_Drive_(album)");
@@ -1455,8 +1604,95 @@ mod tests {
         assert!(seen[3].contains("exintro=1") && seen[3].contains("titles=Night+Drive+%28album%29"), "{}", seen[3]);
         // no certain match: nothing more is asked
         let (mut mb, mut wiki, seen) = clients(vec![("/ws/2/release-group?", r#"{"release-groups":[]}"#.to_string())]);
-        assert_eq!(album_info(&mut mb, &mut wiki, &src, "Night Drive", "The Band", &["en"]), Ok(None));
+        assert_eq!(album_info(&mut mb, &mut wiki, &src, "Night Drive", "The Band", &["en"], true), Ok((None, None)));
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// 2.65: the genres come with the description, in one request where one article has both; a
+    /// Japanese article's links are turned into the English articles'.
+    #[test]
+    fn an_albums_genres_through_its_article() {
+        let src = Sources {
+            musicbrainz: "http://mb.test".into(),
+            wikidata: "http://wd.test/w/api.php".into(),
+            commons: "http://c.test/w/api.php".into(),
+            base: Some("http://wp.test".into()),
+        };
+        let page = |title: &str, intro: &str, genre: &str| {
+            let str_of = |t: &str| json::dumps(&Value::Str(t.into()), json::Style::COMPACT);
+            let lead = str_of(&format!("{{{{Infobox album\n| name = {title}\n| genre = {genre}\n}}}}\n'''{title}''' is."));
+            let (title, intro) = (str_of(title), str_of(intro));
+            format!(r#"{{"query":{{"pages":[{{"title":{title},"extract":{intro},"revisions":[{{"slots":{{"main":{{"content":{lead}}}}}}}]}}]}}}}"#)
+        };
+        let found = |sites: &'static str| {
+            vec![
+                ("/ws/2/release-group?", r#"{"release-groups":[{"id":"rg1","score":100,"title":"Night Drive","artist-credit":[{"name":"The Band","artist":{"id":"a1","name":"The Band"}}]}]}"#.to_string()),
+                ("/ws/2/release-group/rg1?", r#"{"id":"rg1","relations":[{"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q7"}}]}"#.to_string()),
+                ("wd.test", format!(r#"{{"entities":{{"Q7":{{"sitelinks":{{{sites}}}}}}}}}"#)),
+            ]
+        };
+        let named = |label: &str, target: &str, english: bool| Named { label: label.into(), target: target.into(), english };
+        // the app in English, and an English article: one request
+        let mut answers = found(r#""enwiki":{"title":"Night Drive (album)"},"jawiki":{"title":"ナイト"}"#);
+        answers.push(("/enwiki/", page("Night Drive (album)", "An album.", "[[Soul music|Soul]], [[funk]]")));
+        let (mut mb, mut wiki, seen) = clients(answers.clone());
+        let (about, genres) = album_info(&mut mb, &mut wiki, &src, "Night Drive", "The Band", &["en"], true).unwrap();
+        assert_eq!(about.unwrap().text, "An album.");
+        let genres = genres.unwrap();
+        assert_eq!((genres.lang.as_str(), genres.title.as_str()), ("en", "Night Drive (album)"));
+        assert_eq!(genres.names, vec![named("Soul", "Soul music", false), named("funk", "funk", false)]);
+        let asked = seen.lock().unwrap().clone();
+        assert_eq!(asked.len(), 4, "{asked:?}");
+        assert!(asked[2].contains("sitefilter=enwiki%7Cjawiki"), "{}", asked[2]);
+        assert!(asked[3].contains("prop=extracts%7Crevisions") && asked[3].contains("rvsection=0"), "{}", asked[3]);
+        // the app in Japanese: the Japanese description, the English article's genres
+        answers.push(("/jawiki/", page("ナイト", "アルバムである。", "[[ソウルミュージック]]")));
+        let (mut mb, mut wiki, seen) = clients(answers);
+        let (about, genres) = album_info(&mut mb, &mut wiki, &src, "Night Drive", "The Band", &["ja", "en"], true).unwrap();
+        assert_eq!((about.unwrap().lang, genres.unwrap().lang), ("ja".to_string(), "en".to_string()));
+        assert_eq!(seen.lock().unwrap().len(), 5);
+        // a Japanese article only, the app in English: no description, but its genres
+        let mut answers = found(r#""jawiki":{"title":"ナイト"}"#);
+        answers.push(("prop=langlinks", r#"{"query":{"redirects":[{"from":"ソウル","to":"ソウルミュージック"}],"pages":[{"title":"ソウルミュージック","langlinks":[{"lang":"en","title":"Soul music"}]},{"title":"歌謡曲"}]}}"#.to_string()));
+        answers.push(("/jawiki/", page("ナイト", "アルバムである。", "[[ソウル]]<br />[[歌謡曲]]、[[:en:City pop|シティ・ポップ]]")));
+        let (mut mb, mut wiki, seen) = clients(answers.clone());
+        let (about, genres) = album_info(&mut mb, &mut wiki, &src, "Night Drive", "The Band", &["en"], true).unwrap();
+        assert_eq!(about, None);
+        let genres = genres.unwrap();
+        let want = vec![named("ソウル", "Soul music", true), named("歌謡曲", "歌謡曲", false), named("シティ・ポップ", "City pop", true)];
+        assert_eq!((genres.lang.as_str(), &genres.names), ("ja", &want));
+        let asked = seen.lock().unwrap().clone();
+        assert_eq!(asked.len(), 5, "{asked:?}");
+        assert!(asked[4].contains("lllang=en") && !asked[4].contains("City"), "{}", asked[4]);
+        // an album whose article is known: MusicBrainz is not asked
+        let (mut mb, mut wiki, seen) = clients(answers);
+        assert_eq!(article_genres(&mut wiki, &src, "ja", "ナイト"), Ok(Some(genres.clone())));
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        assert_eq!(album_info(&mut mb, &mut wiki, &src, "Night Drive", "Nobody", &["en"], true), Ok((None, None)));
+        // the English article about it first
+        let (_, mut wiki, seen) = clients(vec![
+            ("prop=langlinks", r#"{"query":{"pages":[{"title":"ナイト","langlinks":[{"lang":"en","title":"Night Drive (album)"}]}]}}"#.to_string()),
+            ("/enwiki/", page("Night Drive (album)", "An album.", "[[Funk]]")),
+        ]);
+        let english = article_genres(&mut wiki, &src, "ja", "ナイト").unwrap().unwrap();
+        assert_eq!((english.lang.as_str(), &english.names), ("en", &vec![named("Funk", "Funk", false)]));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        // an article without a genre (a film's): none
+        let (_, mut wiki, _) = clients(vec![("/enwiki/", r#"{"query":{"pages":[{"title":"X","extract":"A film.","revisions":[{"slots":{"main":{"content":"{{Infobox film|genre=Drama}}"}}}]}]}}"#.to_string())]);
+        assert_eq!(article_genres(&mut wiki, &src, "en", "X"), Ok(None));
+        // kept, and read back for the whole library
+        let dir = std::env::temp_dir().join(format!("webinfo-genres-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = InfoStore::open(Some(&dir.join("library.sqlite"))).unwrap();
+        let key = genres_key("The Band", "Night Drive (Deluxe)");
+        assert_eq!(key, genres_key("the band", "Night Drive"));
+        store.put(GENRES, &key, &Entry::genres(&genres, 5.0));
+        store.put(GENRES, "none", &Entry::none(5.0));
+        let all = store.album_genres();
+        assert_eq!(all.len(), 1);
+        let kept: Vec<(&str, &str)> = all[&key].iter().map(|g| (g.label.as_str(), g.target.as_str())).collect();
+        assert_eq!(kept, [("ソウル", "Soul music"), ("歌謡曲", "歌謡曲"), ("シティ・ポップ", "City pop")]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,13 +1,15 @@
 ## What's new in <version>
 
-**Composers like artists.** The cards of the **Composers** page are round and show the composer's photo from Wikipedia, or an album cover where there is none. A composer's page has the photo across its top, **Shuffle**, **Play** and **+**, a short description, the albums with the composer's songs, and those songs under them.
+**Albums get their genres from Wikipedia.** An album's Wikipedia page names its genres, and the app now adds them to the genres in your files. If an album has several, all of them are added. They count everywhere: on the album's page, on **Genres**, on the **Song Map**, in the mixes and shuffle, and in **Your Stats**.
 
-**Photos or album covers.** You choose what the pictures of artists and composers show:
+- **Only genres of the Song Map are added.** Anything else that a page calls a genre is left out.
+- **No duplicates.** A genre that a song has already is not added again, also when it is written differently: "Hip-hop" and "hip hop", or "Hip-Hop/Rap". R&B and contemporary R&B count as one genre, and so do rap and hip hop.
+- **Your files are not changed.**
+- **On or off:** **Settings → Library → Add the genres albums have on Wikipedia**. It is on by default. **Download from the internet**, there too, decides when the app looks anything up.
 
-- **For the whole page**: the button at the right of the title on **Artists**, **Album Artists** and **Composers** switches between **Wikipedia Photos** and **Album Covers**.
-- **For one artist or composer**: **⋯ → Picture** has **Wikipedia Photo**, **Album Covers** and **Choose Photo…** for a picture of your own.
+When you use your computer's library, its albums bring their genres with them, if the computer has version 2.65.0 or later.
 
-To find a composer who is not an artist in your library, the app also sends the title of one or two of the composer's songs to MusicBrainz. **Settings → Library → Download from the internet** decides when it looks anything up.
+**A shorter menu entry.** The entry for another artist with the same name in an album's menu is now **Different Artist, Same Name…**, so it fits the menu.
 
 ## Download and install
 

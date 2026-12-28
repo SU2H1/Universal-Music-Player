@@ -1,0 +1,6 @@
+{
+  "strings": {
+    "Add the genres albums have on Wikipedia": "Wikipediaにあるアルバムのジャンルを追加",
+    "Give every album the genres its Wikipedia page names, beside those in your files: on the album's page, on Genres, on the Song Map, in the mixes and wherever else genres count. Only genres of the Song Map are added, and none twice, also when it is written differently (Hip-Hop, hip hop). Your files are not changed. This needs \"Artist and album information from the internet\", which looks the albums up. Off: only the genres in your files count.": "アルバムのWikipediaの記事にあるジャンルを、ファイルのジャンルに加えます。アルバムのページ、「ジャンル」、ソングマップ、ミックスなど、ジャンルを使うすべての場所に反映されます。加えるのはソングマップにあるジャンルだけで、書き方が違っても（Hip-Hop、hip hop）同じジャンルが重複することはありません。ファイルは変更されません。アルバムを調べる「インターネットからアーティストとアルバムの情報を表示」がオンになっている必要があります。オフにすると、ファイルにあるジャンルだけを使います。"
+  }
+}

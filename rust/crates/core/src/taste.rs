@@ -124,7 +124,7 @@ pub struct Traits {
 impl Traits {
     pub fn new(tracks: &[Track], moods: &HashMap<String, Mood>, known_genres: &HashSet<String>) -> Traits {
         let mut t = Traits::default();
-        let mut fields: HashMap<&str, Arc<Vec<u32>>> = HashMap::new();
+        let mut fields: HashMap<std::borrow::Cow<str>, Arc<Vec<u32>>> = HashMap::new();
         let mut places: Vec<(u32, Vec<(i64, i64)>)> = vec![];
         for s in tracks {
             let mut artists: Vec<u32> = vec![];
@@ -138,11 +138,12 @@ impl Traits {
                     artists.push(i);
                 }
             }
-            let genres = match fields.get(s.genre.as_str()) {
+            let field = s.genre_field();
+            let genres = match fields.get(&field) {
                 Some(g) => g.clone(),
                 None => {
                     let mut ids = vec![];
-                    for g in split_genres(&s.genre, known_genres) {
+                    for g in split_genres(&field, known_genres) {
                         let i = t.id(1, genre_key(&g));
                         if t.near.insert(i, vec![]).is_none() {
                             places.push((i, crate::genremap::places_with(&g, known_genres)));
@@ -150,7 +151,7 @@ impl Traits {
                         ids.push(i);
                     }
                     let ids = Arc::new(ids);
-                    fields.insert(&s.genre, ids.clone());
+                    fields.insert(field, ids.clone());
                     ids
                 }
             };

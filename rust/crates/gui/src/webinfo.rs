@@ -55,6 +55,7 @@ use realhires::playerstate::{artist_name_key, PICTURE_COVER, PICTURE_PHOTO};
 use realhires::samename;
 use realhires::tr;
 use realhires::webinfo::{self as wi, Entry, InfoStore, Sources, WebError};
+use realhires::wikigenres::Named;
 
 use crate::icons::Icon;
 use crate::look::{self, Palette};
@@ -79,7 +80,8 @@ pub const MAX_FAILS: usize = 3;
 
 #[derive(Clone, Debug)]
 enum Job {
-    Album { key: String, title: String, artist: String, langs: Vec<&'static str>, server: String },
+    /// (`genres`, 2.65: what its genres are kept as, `webinfo::genres_key()`; None: not asked for)
+    Album { key: String, title: String, artist: String, langs: Vec<&'static str>, server: String, genres: Option<String> },
     /// An artist, found through the titles of its albums, or (2.61) a composer, through those of
     /// its songs (`titles`); `kind`: `webinfo::ARTIST` or `COMPOSER`.
     /// (`again`, 2.42: looked up although the store knows it, `artist_again()`; `namesake`, 2.62:
@@ -120,9 +122,14 @@ impl Job {
 /// A photo as a texture is made of it, and its colour.
 type Decoded = (egui::ColorImage, Option<[u8; 3]>);
 
+/// 2.65: what an album's genres are kept as, and the genres.
+type Genres = (String, Vec<Named>);
+
 enum Answer {
     Album(String, Option<Entry>),
     Person(Id, Option<(Entry, Option<Decoded>)>),
+    /// 2.65: the genres an album's article names (`wikigenres.rs`), by `webinfo::genres_key()`
+    Genres(Genres),
     /// 2.61: not in the store: it is looked up next
     Looking(Id),
     Failed(Id),
@@ -330,7 +337,17 @@ fn read_store(jobs: Shared, tx: Sender<Answer>, ctx: egui::Context) {
             }
         };
         let answer = match stored(&job, store.as_ref(), true) {
-            Some(a) => a,
+            Some(a) => {
+                // 2.65: its description is known, its genres not yet: looked up behind the answer
+                if genres_missing(&job, store.as_ref()) {
+                    let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    if !q.offline {
+                        q.look.push(job);
+                        cv.notify_all();
+                    }
+                }
+                a
+            }
             None => {
                 let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
                 if q.offline {
@@ -386,10 +403,15 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
             Next::Page(job, online) => {
                 // (the background run may have found it since the store was asked)
                 let answer = match stored(&job, store.as_ref(), true) {
-                    Some(a) => a,
+                    Some(a) if !online || !genres_missing(&job, store.as_ref()) => a,
                     None if !online => Answer::Waiting(job.id()),
-                    None => match look_up(&job, store.as_ref(), &mut wiki, &stop, true) {
-                        Ok(a) => a,
+                    _ => match look_up(&job, store.as_ref(), &mut wiki, &stop, true) {
+                        Ok((a, genres)) => {
+                            if genres.is_some_and(|g| tx.send(Answer::Genres(g)).is_err()) {
+                                return;
+                            }
+                            a
+                        }
                         Err(WebError::Stopped) => return,
                         Err(WebError::Failed(_)) => Answer::Failed(job.id()),
                     },
@@ -400,7 +422,7 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
             }
             Next::Check(job, run) => {
                 let (kind, key) = job.id();
-                let known = store.as_ref().is_some_and(|s| s.get(kind, &key, wi::now()).is_some());
+                let known = store.as_ref().is_some_and(|s| s.get(kind, &key, wi::now()).is_some()) && !genres_missing(&job, store.as_ref());
                 let (lock, _) = &*jobs;
                 let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
                 if q.run == run && !known {
@@ -415,11 +437,16 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
             Next::Look(job, run) => {
                 // the store is asked first again: a page may have looked it up meanwhile
                 let done = match stored(&job, store.as_ref(), false) {
-                    Some(a) => Ok(a),
-                    None => look_up(&job, store.as_ref(), &mut wiki, &stop, false),
+                    Some(_) if !genres_missing(&job, store.as_ref()) => Ok(None),
+                    _ => look_up(&job, store.as_ref(), &mut wiki, &stop, false).map(|(_, genres)| genres),
                 };
                 match done {
-                    Ok(_) => fails = 0,
+                    Ok(genres) => {
+                        fails = 0;
+                        if genres.is_some_and(|g| tx.send(Answer::Genres(g)).is_err()) {
+                            return;
+                        }
+                    }
                     Err(WebError::Stopped) => return,
                     Err(WebError::Failed(_)) => fails += 1,
                 }
@@ -464,28 +491,53 @@ fn stored(job: &Job, store: Option<&InfoStore>, pictures: bool) -> Option<Answer
     }
 }
 
-/// One ask looked up on the internet, and what was found kept.
+/// 2.65: whether an album's genres are asked for and the store does not know them.
+fn genres_missing(job: &Job, store: Option<&InfoStore>) -> bool {
+    match (job, store) {
+        (Job::Album { genres: Some(key), .. }, Some(s)) => s.get(wi::GENRES, key, wi::now()).is_none(),
+        _ => false,
+    }
+}
+
+/// One ask looked up on the internet, and what was found kept (2.65: with an album's genres,
+/// when they were asked for, not known yet and there are any).
 fn look_up(
     job: &Job,
     store: Option<&InfoStore>,
     wiki: &mut wi::WikiClient,
     stop: &Arc<AtomicBool>,
     pictures: bool,
-) -> Result<Answer, WebError> {
+) -> Result<(Answer, Option<Genres>), WebError> {
     let now = wi::now();
     match job {
-        Job::Album { key, title, artist, langs, server } => {
+        Job::Album { key, title, artist, langs, server, genres } => {
             let src = Sources::new(server);
+            let known = store.and_then(|s| s.get(wi::ALBUM, key, now));
+            let wanted = genres.as_ref().filter(|_| store.is_none() || genres_missing(job, store));
+            let keep = |named: Option<wi::AlbumGenres>| -> Option<Genres> {
+                let e = named.as_ref().map_or_else(|| Entry::none(now), |g| Entry::genres(g, now));
+                if let (Some(s), Some(k)) = (store, wanted) {
+                    s.put(wi::GENRES, k, &e);
+                }
+                Some((wanted?.clone(), named?.names))
+            };
+            if let (Some(e), Some(_)) = (known.as_ref().filter(|e| e.found), wanted) {
+                // its article is known: only that is asked for the genres
+                if let Some(g) = wi::article_genres(wiki, &src, &e.lang, &e.title)? {
+                    return Ok((Answer::Album(key.clone(), known), keep(Some(g))));
+                }
+            }
             let mut mb = MusicBrainzClient::new(&src.musicbrainz).with_stop(stop.clone());
-            let found = wi::album_info(&mut mb, wiki, &src, title, artist, langs)?;
-            let e = match &found {
-                Some(info) => Entry::about(info, now),
-                None => Entry::none(now),
+            let (found, named) = wi::album_info(&mut mb, wiki, &src, title, artist, langs, wanted.is_some())?;
+            let e = match (&found, known) {
+                (Some(info), _) => Entry::about(info, now),
+                (None, Some(known)) => known,
+                (None, None) => Entry::none(now),
             };
             if let Some(s) = store {
                 s.put(wi::ALBUM, key, &e);
             }
-            Ok(Answer::Album(key.clone(), found.map(|_| e)))
+            Ok((Answer::Album(key.clone(), e.found.then_some(e)), keep(named)))
         }
         Job::Person { kind, key, name, titles, namesake, songs, langs, server, .. } => {
             let src = Sources::new(server);
@@ -499,14 +551,14 @@ fn look_up(
                 if let Some(s) = store {
                     s.put(kind, key, &Entry::none(now));
                 }
-                return Ok(Answer::Person((*kind, key.clone()), None));
+                return Ok((Answer::Person((*kind, key.clone()), None), None));
             };
             let picture = info.photo.as_ref().filter(|_| pictures).and_then(|p| decode(&p.png));
             let e = match store {
                 Some(s) => s.put_person(kind, key, &info, now),
                 None => wi::artist_entry(&info, now),
             };
-            Ok(Answer::Person((*kind, key.clone()), Some((e, picture))))
+            Ok((Answer::Person((*kind, key.clone()), Some((e, picture))), None))
         }
     }
 }
@@ -570,15 +622,20 @@ pub(crate) fn paint_backdrop(
     ui.painter().set(slot, egui::Shape::mesh(mesh));
 }
 
+/// `Player::online_info_on()` with these settings.
+pub(crate) fn turned_on(cfg: &realhires::settings::Settings) -> bool {
+    #[cfg(test)]
+    if wi::test_server().is_none() {
+        return false;
+    }
+    cfg.online_info
+}
+
 impl Player {
     /// Whether the pages show (and look up) photos and descriptions: the setting, and in the
     /// tests only with a fake server, so they never contact the real services.
     pub(crate) fn online_info_on(&self) -> bool {
-        #[cfg(test)]
-        if wi::test_server().is_none() {
-            return false;
-        }
-        self.scanner.cfg.online_info
+        turned_on(&self.scanner.cfg)
     }
 
     /// The worker's queue, starting the worker the first time.
@@ -763,6 +820,7 @@ impl Player {
             artist: a.artist.clone(),
             langs: langs.to_vec(),
             server: self.scanner.cfg.musicbrainz_server.clone(),
+            genres: (self.wiki_genres_on() && !self.connlib.is_connected()).then(|| wi::genres_key(&a.artist, &first.album)),
         })
     }
 
@@ -914,6 +972,7 @@ impl Player {
                 Answer::Album(key, e) => {
                     self.webinfo.albums.insert(key, e);
                 }
+                Answer::Genres((key, names)) => self.album_genres.found(key, names),
                 Answer::Person(id, found) => {
                     let shown = found.map(|(entry, picture)| {
                         let (tex, colour) = match picture {

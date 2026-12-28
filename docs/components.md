@@ -404,7 +404,8 @@ at install with the reason.
 | `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
 A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
-"duration"}` (a file that is not in the library has only `path` and `title`). The answer to `album` is a scene (see
+"duration"}` (a file that is not in the library has only `path` and `title`; since 2.65 `genre` also has the genres its
+album has on Wikipedia, unless the user turned that off, so do not write it back with `change_tags`). The answer to `album` is a scene (see
 "Scenes"). The answers to `command`, `window` and `input` are read too: an object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
 put on the clipboard) and/or `window` (below). Of an add-on with a window the answers to `playback`, `settings` and
 `transition` are read too, but only for `window`, and only while it is open. The answers to `command`, `input` and `idle` may also

@@ -188,7 +188,7 @@ pub fn track_entry(t: &Track, hash: &str, parent: &str, base: &str) -> Entry {
             artist: if t.artist.is_empty() { t.album_artist.clone() } else { t.artist.clone() },
             album: t.album.clone(),
             album_artist: t.album_artist.clone(),
-            genre: t.genre.clone(),
+            genre: t.genre_field().into_owned(),
             composer: t.composer.clone(),
             track: t.track,
             disc: t.disc,

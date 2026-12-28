@@ -285,7 +285,7 @@ impl Query {
 pub fn chosen<'a>(songs: impl IntoIterator<Item = &'a Track>, q: &Query, plays: &HashMap<String, i64>) -> Vec<&'a Track> {
     let words = textmatch::Query::new(&q.words);
     let mut out: Vec<&Track> =
-        songs.into_iter().filter(|t| words.matches(&[&t.display_title(), &t.artist, &t.album, &t.album_artist, &t.composer, &t.genre])).collect();
+        songs.into_iter().filter(|t| words.matches(&[&t.display_title(), &t.artist, &t.album, &t.album_artist, &t.composer, &t.genre_field()])).collect();
     let name = |s: &str| casefold(s.trim());
     match q.sort.as_str() {
         "title" => out.sort_by_cached_key(|t| name(&t.display_title())),

@@ -44,6 +44,7 @@
 //! millionths (`key()`), because those two may differ in the last bit between
 //! platforms.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sha1::{Digest, Sha1};
@@ -483,18 +484,22 @@ fn by_key(mut rows: Vec<(i64, i64, &str)>) -> Vec<String> {
 /// less and the nearer genre more.  A known song with several places gives each its share,
 /// and a field with several places takes the mean of its places.  None for a field off the
 /// map.
-pub fn genre_terms<'a>(library: &[&'a Track], known: &dyn Fn(&Track) -> Option<f64>) -> HashMap<&'a str, Option<f64>> {
+pub fn genre_terms<'a>(library: &[&'a Track], known: &dyn Fn(&Track) -> Option<f64>) -> HashMap<Cow<'a, str>, Option<f64>> {
     // the fields split as the Genres page splits them (1d), each genre exactly on the map
     let whole = crate::musiclib::known_genres_in(library.iter().map(|t| t.genre.as_str()));
-    let mut places: HashMap<&'a str, Vec<(i64, i64)>> = HashMap::new();
+    let mut places: HashMap<Cow<'a, str>, Vec<(i64, i64)>> = HashMap::new();
     for t in library {
-        places.entry(t.genre.as_str()).or_insert_with(|| crate::genremap::places_with(&t.genre, &whole));
+        let field = t.genre_field();
+        if !places.contains_key(&field) {
+            let at = crate::genremap::places_with(&field, &whole);
+            places.insert(field, at);
+        }
     }
     // each place of the known songs: (Σ score × share, Σ share), in the order of the places
     let mut near: BTreeMap<(i64, i64), (f64, f64)> = BTreeMap::new();
     for t in library {
         let Some(score) = known(t) else { continue };
-        let q = &places[t.genre.as_str()];
+        let q = &places[&t.genre_field()];
         let n = q.len() as f64;
         for x in q {
             let e = near.entry(*x).or_insert((0.0, 0.0));
@@ -595,7 +600,7 @@ pub fn affinities<'a>(library: &[&'a Track], stats: &HashMap<String, SongStats>,
         .map(|t| {
             let mean = |i: usize| means[i].get(&keys_of[i](t)).map_or(0.0, Mean::get);
             // 2.9 (item 11): the genre term from the map, the exact genre's mean for a genre off it
-            let genre = terms.get(t.genre.as_str()).copied().flatten().unwrap_or_else(|| mean(2));
+            let genre = terms.get(&t.genre_field()).copied().flatten().unwrap_or_else(|| mean(2));
             let (in_moods, at) = labels(t);
             let of_moods = in_moods.iter().map(|m| against(mood.get(m))).sum::<f64>() / in_moods.len().max(1) as f64;
             let sound = s[learn::MOOD] * MOOD_WEIGHT * of_moods

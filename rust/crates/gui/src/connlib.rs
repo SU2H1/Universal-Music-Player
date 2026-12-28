@@ -907,6 +907,7 @@ impl Player {
         realhires::applog::info("Network", &format!("Back to this computer's library from {}'s.", c.name));
         self.put_own_back(c);
         let tracks = Library::open(None).map(|l| l.tracks()).unwrap_or_default();
+        let tracks = self.with_wiki_genres(tracks);
         self.lib = LibView::new(tracks).keeping(&mut self.lib).hiding(&self.state.hidden_albums);
         self.covers.library_changed(&self.lib.albums);
         self.covers.prefetch(&self.lib.albums);

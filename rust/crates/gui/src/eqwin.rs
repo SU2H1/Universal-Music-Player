@@ -176,7 +176,7 @@ pub fn info_sections(
         (tr!("Artist"), dash(&t.artist)),
         (tr!("Album"), dash(&t.album)),
         (tr!("Album artist"), dash(&t.album_artist)),
-        (tr!("Genre"), dash(&t.genre)),
+        (tr!("Genre"), dash(&t.genre_field())),
         (tr!("Year"), dash(&t.year)),
         (tr!("Track"), track_no),
         (tr!("Disc"), if t.disc > 0 { t.disc.to_string() } else { "—".into() }),
@@ -292,7 +292,7 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let right = [tr!("Output"), tr!("Quality check")];
     let output_title = right[0];
     // 2.6 (1d): the Track section's genres are links to their pages
-    let (genres, track_title, genre_label) = (p.lib.genre_parts(&t.genre), tr!("Track"), tr!("Genre"));
+    let (genres, track_title, genre_label) = (p.lib.genre_parts(&t.genre_field()), tr!("Track"), tr!("Genre"));
     let mut open_genre: Option<String> = None;
     let mut shown_genres: Vec<(egui::Rect, String)> = vec![];
     // (the header and the signal path stay at the top; the cards and the sections scroll)
