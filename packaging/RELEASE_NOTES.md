@@ -1,10 +1,8 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.64.0
+## What's new in 2.64.1
 
-**Who's Listening? fills the whole window.** The question at the start, and **Switch Profile…**, showed the profiles in a small window in the middle. They now have the whole window to themselves, with pictures as large as it allows: they grow with the window, and up to twelve profiles are seen at once without scrolling. The question about the profiles of another computer, when you use its library, looks the same.
-
-A click on a profile uses it, as before. Esc or the X at the top right keeps the profile used last.
+**The Profiles page of Settings shows its texts in full lines again.** What stands under a profile's name (whether it is in use, its plays and minutes) was squeezed into a very narrow column and broke over many lines, although the window had plenty of room. Each text now stands in one line.
 
 ## Download
 

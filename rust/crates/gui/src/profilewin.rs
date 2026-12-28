@@ -26,6 +26,11 @@ const PICKER_ID: &str = "profiles-picker";
 /// and at most (their radius), and how many stand in a row at most.
 const PICKER_RADIUS: std::ops::RangeInclusive<f32> = 40.0..=140.0;
 const PICKER_ROW: usize = 6;
+/// Settings → Profiles: the room of a profile's picture, what stands between its columns, and
+/// the room its buttons take in one line.
+const PROFILE_CELL: f32 = 36.0;
+const PROFILE_GAP: f32 = 12.0;
+const PROFILE_BUTTONS: f32 = 360.0;
 
 /// The app's side of the profiles.
 pub struct ProfileUi {
@@ -220,27 +225,46 @@ impl Player {
         // 2.28: each profile's picture and plays (worked out once per change of the history)
         let shown: Vec<(Option<egui::TextureHandle>, String)> =
             list.iter().map(|p| (self.profile_texture(p), self.profile_summary(&p.id))).collect();
+        // what stands beside each picture: the profile's name, what it is, its plays
+        let texts: Vec<Vec<RichText>> = list
+            .iter()
+            .zip(&shown)
+            .map(|(p, (_, summary))| {
+                let note = match (p.id == in_use, p.is_first()) {
+                    (true, true) => tr!("In use · the first profile"),
+                    (true, false) => tr!("In use"),
+                    (false, true) => tr!("The first profile"),
+                    (false, false) => "",
+                };
+                let mut lines = vec![RichText::new(&p.name).strong().color(pal.text)];
+                lines.extend([note, summary].into_iter().filter(|t| !t.is_empty()).map(|t| RichText::new(t).small().color(pal.secondary)));
+                lines
+            })
+            .collect();
+        // 2.64.1: as wide as the longest of them.  A grid's column (all but its last) is only as
+        // wide as it was in the frame before, so texts that may wrap stayed in its narrowest
+        // cell.  In a narrow window the buttons keep half of the room, and the texts wrap.
+        let room = (ui.available_width() - PROFILE_CELL - 2.0 * PROFILE_GAP).max(0.0);
+        let widest = texts
+            .iter()
+            .flatten()
+            .map(|t| egui::WidgetText::from(t.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x)
+            .fold(0.0, f32::max);
+        let text_width = widest.ceil().min(room - PROFILE_BUTTONS.min(room / 2.0));
         let mut action: Option<(&str, String)> = None;
         let mut hits: Vec<(String, Rect)> = vec![];
-        egui::Grid::new("profiles-list").num_columns(3).spacing([12.0, 10.0]).show(ui, |ui| {
-            for (p, (own, summary)) in list.iter().zip(&shown) {
-                let (rect, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+        egui::Grid::new("profiles-list").num_columns(3).spacing([PROFILE_GAP, 10.0]).show(ui, |ui| {
+            for ((p, (own, _)), lines) in list.iter().zip(&shown).zip(texts) {
+                let (rect, resp) = ui.allocate_exact_size(vec2(PROFILE_CELL, PROFILE_CELL), Sense::click());
                 crate::profilepic::paint_avatar(ui.painter(), rect.center(), 16.0, p, None, own.as_ref());
                 if resp.on_hover_text(tr!("Change Picture…")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     action = Some(("picture", p.id.clone()));
                 }
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&p.name).strong().color(pal.text));
-                    let note = match (p.id == in_use, p.is_first()) {
-                        (true, true) => tr!("In use · the first profile").to_string(),
-                        (true, false) => tr!("In use").to_string(),
-                        (false, true) => tr!("The first profile").to_string(),
-                        (false, false) => String::new(),
-                    };
-                    if !note.is_empty() {
-                        ui.label(RichText::new(note).small().color(pal.secondary));
+                    ui.set_width(text_width);
+                    for line in lines {
+                        ui.label(line);
                     }
-                    ui.label(RichText::new(summary).small().color(pal.secondary));
                 });
                 ui.horizontal_wrapped(|ui| {
                     if p.id != in_use && ui.button(tr!("Use")).clicked() {
