@@ -4318,7 +4318,7 @@ is an add-on that says it is made for a phone too.
 - **Older apps**: one before 1.17 would install Karaoke and have no way to open it. The list of add-ons therefore names the app's
   version in the key of the phone's file, which older apps do not know, so they say that the add-on is not made for them.
 
-## 2.61 and Android 1.18: pictures of artists and composers, and the composers' pages (built on 2026-12-27)
+## 2.63 and Android 1.18: pictures of artists and composers, and the composers' pages (built on 2026-12-27)
 
 The user's asks of 2026-12-27: "For images for artist's in artist tab's page, you should be able to pick whether jacket image or wiki image", "default should be wiki image, no wiki image fall back is jacket image" and "Composer page should also be like artist page".
 
@@ -4332,7 +4332,7 @@ The user's asks of 2026-12-27: "For images for artist's in artist tab's page, yo
 - A composer's page has the artist page's head and album cards and, unlike an artist's, the list of songs under them: an album often holds songs of several composers, and the page was that list before. The page scrolls as a whole under its head. The songs without a composer keep their folder and plain list.
 - Composers has Sort as Artists has; the folder stays last in every order.
 
-## 2.62: two artists with the same name (built on 2026-12-27)
+## 2.63: two artists with the same name (built on 2026-12-27)
 
 The user asked (2026-12-27), with a picture of the page of Eve, the Japanese singer, on which Doja Cat's "Planet Her (Deluxe)"
 stood because the American rapper Eve is a guest on it: "Same name but different artist, how to fix?", and answered "Yes
