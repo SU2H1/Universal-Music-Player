@@ -630,14 +630,14 @@ fn two_artists_with_one_name_are_looked_up_apart_262() {
     let key = |name: &str| realhires::webinfo::artist_key(name, &["en"]);
     p.go(Page::Group("artists", first.into()));
     run_until(&ctx, &mut p, "the artist", |p| p.webinfo.artists.contains_key(&key(first)));
-    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle());
+    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle() && p.webinfo_progress().is_none());
 
     let before = fake.seen.lock().unwrap().len();
     p.same_name_given(first, &roads, other).unwrap();
     assert_ne!(key(first), key(other));
     p.go(Page::Group("artists", other.into()));
     run_until(&ctx, &mut p, "the other artist", |p| p.webinfo.artists.contains_key(&key(other)));
-    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle());
+    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle() && p.webinfo_progress().is_none());
     let asked: Vec<String> = fake.seen.lock().unwrap()[before..].iter().map(|(p, _)| p.clone()).collect();
     assert!(!asked.iter().any(|q| q.contains("(2)") || q.contains("%282%29")), "the app's own name is not sent: {asked:?}");
     let song = asked.iter().find(|q| q.starts_with("/ws/2/recording?")).unwrap_or_else(|| panic!("their song: {asked:?}"));
@@ -649,7 +649,7 @@ fn two_artists_with_one_name_are_looked_up_apart_262() {
     assert!(!has(&t, "The Example Band is an English band"));
     p.go(Page::Group("artists", first.into()));
     run_until(&ctx, &mut p, "the first artist", |p| p.webinfo.artists.contains_key(&key(first)));
-    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle());
+    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle() && p.webinfo_progress().is_none());
     assert!(has(&settle(&ctx, &mut p, 5).0, "The Example Band is an English band"));
 
     // a photo chosen for the other one is theirs alone, also under a new name
