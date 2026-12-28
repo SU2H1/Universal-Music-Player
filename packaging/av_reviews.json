@@ -250,5 +250,23 @@
     ],
     "detection": "Trojan:Win32/Wacatac.B!ml",
     "note": "this is the app exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 51680617764](https://github.com/SU2H1/Universal-Music-Player/actions/runs/51680617764)). Compared with the `universal-music-player.exe` of 2.50.2 (flagged the same way), it imports the same Windows functions plus one more, `NtQueryVolumeInformationFile` from `ntdll.dll`, which was not traced to its source; it has the same 45 web addresses and the same sections, and is about 220 KB smaller. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it, no other engine does, and no web address was added."
+  },
+  "b3337e7e782840b1c63e476c72de6573026f05fbeb0aacc2673d1d5d6642f47b": {
+    "file": "UniversalMusicPlayer-2.65.2-macos-arm64.dmg",
+    "date": "2026-12-28",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.B!ml",
+    "note": "unpacked with `7z`, its 11 files have the same SHA-256 as the 11 files of the clean `UniversalMusicPlayer-2.65.2-macos-arm64.zip`; the `.dmg` only adds the Applications shortcut. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it, no other engine does."
+  },
+  "47f2e988ed4597c8011a7d5715200a2fe2027aa041a8de0a458d2108bc797440": {
+    "file": "UniversalMusicPlayer-2.56.0-macos-arm64.dmg",
+    "date": "2026-12-28",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.C!ml",
+    "note": "unpacked with `7z`, its 11 files have the same SHA-256 as the 11 files of the clean `UniversalMusicPlayer-2.56.0-macos-arm64.zip`; the `.dmg` only adds the Applications shortcut. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it, no other engine does."
   }
 }
