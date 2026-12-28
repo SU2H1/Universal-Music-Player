@@ -40,6 +40,12 @@
 //! songs (`webinfo::composer_info()`).  Because a page of cards asks for dozens at once, the
 //! store is read by a thread of its own (`read_store()`), so no card waits behind a lookup, and
 //! the photos least recently shown leave the memory (`MAX_PHOTOS`).
+//!
+//! 2.65.2 (the user's question of 2026-12-28, "The wiki genre thing, will it automatically run
+//! after update?", with a log of nothing but composers): the background run looks the albums up
+//! first, then the artists, then the composers, who are many and take several requests each.
+//! Before all of them come the albums whose article is known from an earlier version and only
+//! lack its genres (`Queue::quick`): Wikipedia alone is asked for those, which takes a moment.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -203,6 +209,8 @@ struct Queue {
     unchecked: VecDeque<Job>,
     /// ... and those the store does not know, to look up, in order
     todo: VecDeque<Job>,
+    /// 2.65.2: ... after the albums whose article it knows, which only lack its genres
+    quick: VecDeque<Job>,
     /// the background run's lookups done, and in all (0: no run, or nothing to look up)
     done: usize,
     total: usize,
@@ -217,11 +225,12 @@ struct Queue {
 
 impl Queue {
     fn background_idle(&self) -> bool {
-        self.unchecked.is_empty() && self.todo.is_empty()
+        self.unchecked.is_empty() && self.quick.is_empty() && self.todo.is_empty()
     }
 
     fn end_background(&mut self) {
         self.unchecked.clear();
+        self.quick.clear();
         self.todo.clear();
         self.done = 0;
         self.total = 0;
@@ -392,7 +401,7 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
                 None => match q.unchecked.pop_front() {
                     Some(job) => Next::Check(job, run),
                     None if q.offline => continue,
-                    None => match q.todo.pop_front() {
+                    None => match q.quick.pop_front().or_else(|| q.todo.pop_front()) {
                         Some(job) => Next::Look(job, run),
                         None => continue,
                     },
@@ -422,11 +431,14 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
             }
             Next::Check(job, run) => {
                 let (kind, key) = job.id();
-                let known = store.as_ref().is_some_and(|s| s.get(kind, &key, wi::now()).is_some()) && !genres_missing(&job, store.as_ref());
+                let entry = store.as_ref().and_then(|s| s.get(kind, &key, wi::now()));
+                let genres = genres_missing(&job, store.as_ref());
                 let (lock, _) = &*jobs;
                 let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-                if q.run == run && !known {
-                    q.todo.push_back(job);
+                if q.run == run && (entry.is_none() || genres) {
+                    // (an article found before: only that is asked for the genres, `look_up()`)
+                    let list = if entry.is_some_and(|e| e.found) { &mut q.quick } else { &mut q.todo };
+                    list.push_back(job);
                     q.total += 1;
                 }
                 if q.run == run && q.background_idle() && q.total == 0 {
@@ -715,7 +727,8 @@ impl Player {
 
     /// 2.33: after a library update, look every album and artist (and album artist, and 2.61
     /// composer) of the library up in the background, behind the pages' asks, unless the store knows it; a run
-    /// that was going on starts again with the library as it is now.
+    /// that was going on starts again with the library as it is now.  2.65.2: the albums first,
+    /// whose genres the pages and mixes go by, and the composers last.
     pub(crate) fn webinfo_background(&mut self) {
         if !self.online_info_on() {
             return;
@@ -723,6 +736,13 @@ impl Player {
         let langs = wi::languages(&self.scanner.cfg.language);
         let mut seen = HashSet::new();
         let mut jobs = vec![];
+        for a in &self.lib.albums {
+            if let Some(job) = self.album_job(a, &langs) {
+                if seen.insert(job.id()) {
+                    jobs.push(job);
+                }
+            }
+        }
         for kind in ["artists", "album_artists", "composers"] {
             for gi in 0..self.lib.groups(kind).len() {
                 let name = self.lib.groups(kind)[gi].name.clone();
@@ -736,13 +756,6 @@ impl Player {
                 let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).cloned().unwrap_or_default();
                 if let Some(job) = self.person_job(kind, &name, &albums, &langs) {
                     seen.insert(id);
-                    jobs.push(job);
-                }
-            }
-        }
-        for a in &self.lib.albums {
-            if let Some(job) = self.album_job(a, &langs) {
-                if seen.insert(job.id()) {
                     jobs.push(job);
                 }
             }

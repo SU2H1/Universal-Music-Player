@@ -1,15 +1,8 @@
 ## What's new in <version>
 
-**Albums get their genres from Wikipedia.** An album's Wikipedia page names its genres, and the app now adds them to the genres in your files. If an album has several, all of them are added. They count everywhere: on the album's page, on **Genres**, on the **Song Map**, in the mixes and shuffle, and in **Your Stats**.
+**Genres from Wikipedia come first.** Since 1.19.0 the app adds the genres that albums have on Wikipedia, but it looked up all artists and composers before the first album. In a large library that took hours. Albums now come first. For albums whose Wikipedia page the app knows already, one short request is enough, so most of your genres should be there within minutes after the update. The other albums follow, then the artists, then the composers.
 
-- **Only genres of the Song Map are added.** Anything else that a page calls a genre is left out.
-- **No duplicates.** A genre that a song has already is not added again, also when it is written differently: "Hip-hop" and "hip hop", or "Hip-Hop/Rap". R&B and contemporary R&B count as one genre, and so do rap and hip hop.
-- **Your files are not changed.**
-- **On or off:** **Settings → Library → Add the genres albums have on Wikipedia**. It is on by default. **Download from the internet**, there too, decides when the app looks anything up.
-
-When you use your computer's library, its albums bring their genres with them, if the computer has version 2.65.0 or later.
-
-**A shorter menu entry.** The entry for another artist with the same name in an album's menu is now **Different Artist, Same Name…**, so it fits the menu.
+**Each composer has their own card.** A song by "Isaac Hayes, David Porter" was on one card with both names, without a photo, unless one of them also stood alone in another song. It is now on the page of each of them. Names written the other way round, such as "Bach, Johann Sebastian", stay one composer. Your files are not changed.
 
 ## Download and install
 

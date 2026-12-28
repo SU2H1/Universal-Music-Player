@@ -324,4 +324,45 @@ mod tests {
         assert_eq!(fields(&Player::new(&ctx, cfg, vec![])), renamed);
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    /// 2.65.2 (the user's question of 2026-12-28, "will it automatically run after update?", with a
+    /// log of nothing but composers): after the update the albums whose article is known get their
+    /// genres first, from Wikipedia alone; then the other albums, the artists, and the composers.
+    #[test]
+    fn albums_are_looked_up_before_artists_and_composers_2652() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set_thread_language("English");
+        let tmp = std::env::temp_dir().join(format!("rhr-albumsfirst-{}", std::process::id()));
+        isolate(&tmp);
+        let fake = fake_services();
+        let _server = Server;
+        std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+        fake.wikitext.lock().unwrap().insert("Night Drive (album)", "{{Infobox album\n| genre = [[Soul music|Soul]]\n}}".into());
+        let ctx = egui::Context::default();
+        // the version before: the album is described, its genres were not asked for
+        let songs = [
+            ("Neon", "The Example Band", "Night Drive", "2024"),
+            ("Hornpipe", "Lone Fiddler", "Quiet Hours", "2010"),
+            ("Lanterns", "Lone Fiddler", "Quiet Hours", "2010"),
+        ];
+        let mut p = player_with(&ctx, &tmp, &songs[..1], "", |cfg| cfg.wiki_genres = false);
+        run_until(&ctx, &mut p, "the run of the version before", |p| p.webinfo_idle() && p.webinfo_progress().is_none());
+        drop(p);
+
+        // the update, with more songs in the library
+        let before = fake.seen.lock().unwrap().len();
+        let mut p = player_with(&ctx, &tmp, &songs, "", |_| {});
+        run_until(&ctx, &mut p, "the run", |p| p.webinfo_idle() && p.webinfo_progress().is_none());
+        run_until(&ctx, &mut p, "the genres", |p| fields(p).contains(&("Neon".into(), "hip hop, Soul".into())));
+        let seen: Vec<String> = fake.seen.lock().unwrap()[before..].iter().map(|(x, _)| x.clone()).collect();
+        let at = |what: &str| seen.iter().position(|x| x.contains(what)).unwrap_or_else(|| panic!("{what}: {seen:?}"));
+        assert_eq!(at("revisions"), 0, "the known article first: {seen:?}");
+        assert!(at("/ws/2/release-group/rg2?") < at("/ws/2/artist/a2?"), "the album before its artist: {seen:?}");
+        assert!(at("/ws/2/artist/a2?") < at("/ws/2/work?"), "the composers last: {seen:?}");
+        // each composer of a list on their own
+        assert!(!seen.iter().any(|x| x.contains("Cleo+Marsh%2C")) && at("Cleo+Marsh") != at("Dan+Field"), "{seen:?}");
+        assert_eq!(p.lib.composers.iter().filter(|g| ["Cleo Marsh", "Dan Field"].contains(&g.name.as_str())).count(), 2);
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

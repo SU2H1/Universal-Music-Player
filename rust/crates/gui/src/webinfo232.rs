@@ -303,6 +303,7 @@ fn composer_of(title: &str) -> &'static str {
         "Slow Rain" | "Small Hours" => "Ada Writer",
         "Overture" => "The Example Band", // an artist of the library too
         "Coda" => "Nobody Known",
+        "Lanterns" => "Cleo Marsh, Dan Field", // 2.65.2: nobody of them on their own
         _ => "",
     }
 }

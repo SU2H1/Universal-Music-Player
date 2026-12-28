@@ -1,12 +1,10 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.65.1
+## What's new in 2.65.2
 
-**The Quality Check keeps its saved graphs.** The spectrogram and the spectrum of a checked song are saved, so that they show at once the next time. The app deleted all of them again by itself, at each start and whenever a like, a playlist or a play was saved in your library folder, and **Settings → Saved results** then said "graphs 0.0 MB". They now stay, up to the space set there. The results themselves were never affected.
+**Genres from Wikipedia come first.** Since 2.65.0 the app adds the genres that albums have on Wikipedia, but it looked up all artists and composers before the first album. In a large library that took hours. Albums now come first. For albums whose Wikipedia page the app knows already, one short request is enough, so most of your genres should be there within minutes after the update. The other albums follow, then the artists, then the composers.
 
-Graphs that were deleted come back as before: when you select the song, or with its next scan.
-
-**The file of the saved results becomes smaller** when graphs are dropped from it, for example after you set a smaller space for them. Before, it kept its size.
+**Each composer has their own card.** A song by "Isaac Hayes, David Porter" was on one card with both names, without a photo, unless one of them also stood alone in another song. It is now on the page of each of them. Names written the other way round, such as "Bach, Johann Sebastian", stay one composer. Your files are not changed.
 
 ## Download
 
