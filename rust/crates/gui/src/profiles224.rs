@@ -343,3 +343,60 @@ fn whos_listening_fills_the_window_264() {
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// 2.64.1 (the user's report of 2026-12-28, "Why so skewed, is it a bug?"): on Settings →
+/// Profiles the texts beside a picture stood in a column as narrow as the profile's name.
+#[test]
+fn profile_texts_have_the_room_they_need_2641() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let _first = FirstAgain;
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-profiles2641-{}", std::process::id()));
+    isolate(&tmp);
+    let mut cfg = Settings::default();
+    cfg.analyse_moods = false;
+    settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    p.set_profiles_on(true);
+    p.profiles.list.profiles[0].name = "ka1t0".into();
+    let long = "Someone whose name is as long as can be!";
+    assert_eq!(long.len(), realhires::profiles::MAX_NAME);
+    for profiles in [1, 2] {
+        if profiles == 2 {
+            p.add_profile(long).unwrap();
+        }
+        for size in [vec2(980.0, 620.0), vec2(1280.0, 840.0), vec2(2560.0, 1440.0)] {
+            open_profiles_page(&ctx, &mut p);
+            for _ in 0..5 {
+                run_in(&ctx, &mut p, size, vec![]);
+            }
+            let t = run_in(&ctx, &mut p, size, vec![]);
+            let line = all(&t, "Use profiles")[0].height();
+            let mut texts = [all(&t, "In use · the first profile"), all(&t, "Nothing played yet")].concat();
+            assert_eq!(texts.len(), 1 + profiles, "{size:?}: {t:?}");
+            // each in one line, and the buttons to the right of all of them, in the window; in the
+            // smallest window a very long name takes two lines, and the buttons may too
+            let small = size.x < 1000.0;
+            for r in &texts {
+                assert!(r.height() < 1.5 * line, "{size:?}: one line: {r:?}");
+            }
+            if profiles == 2 {
+                let name = *all(&t, long).last().unwrap();
+                assert!(small || name.height() < 1.5 * line, "{size:?}: one line: {name:?}");
+                texts.push(name);
+            }
+            let right = texts.iter().map(|r| r.right()).fold(0.0, f32::max);
+            for button in ["Stats…", "Picture…", "Rename…", "Delete…"] {
+                let shown = all(&t, button);
+                assert_eq!(shown.len(), profiles, "{button}");
+                assert!(shown.iter().all(|r| r.left() > right && r.right() < size.x), "{size:?}: {button} {shown:?}, texts to {right}");
+            }
+            let tops: Vec<i32> = ["Stats…", "Delete…"].iter().map(|b| all(&t, b)[0].center().y as i32).collect();
+            assert!(small || (tops[0] - tops[1]).abs() <= 1, "{size:?}: the buttons in one line: {tops:?}");
+        }
+    }
+
+    std::env::remove_var(realhires::recap::RECAPS_ENV);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
