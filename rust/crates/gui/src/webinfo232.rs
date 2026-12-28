@@ -1154,6 +1154,8 @@ fn photos_or_covers_on_artists_and_composers_261() {
     assert!(backdrops == 0 && p.webinfo.picture_rect.is_none() && has(&texts, "Headlights"), "{texts:?}");
 
     // ---- photos beyond the limit leave the memory unless they are shown, and come back
+    // (once the background run is over too: its last lookups are asks of their own)
+    run_until(&ctx, &mut p, "the end of the background run", |p| p.webinfo_idle() && p.webinfo_progress().is_none());
     p.go(Page::Composers);
     settle(&ctx, &mut p, 3);
     p.webinfo_let_photos_go(0);
