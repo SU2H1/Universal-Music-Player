@@ -3,7 +3,8 @@
 //! Settings → Profiles turns them on and off, lists them with their pictures, and adds,
 //! renames, deletes and switches; while they are on, "Who's Listening?" asks at every start
 //! (`picker_window()`), and Switch Profile… on the same page opens it again.  2.58: the same page
-//! with another computer's profiles, while its library is in use (`connected_picker()`).
+//! with another computer's profiles, while its library is in use (`connected_picker()`).  2.64: it
+//! fills the whole window on the desktop too (`whole_window()`), as it did on the phone.
 //!
 //! Choosing another profile starts the player again for it (`switched()`, called by the
 //! window's `GuiApp` before the next frame): the player in use is closed as at the end of
@@ -13,14 +14,18 @@
 //! profile can be left in a list or a cache.  The system's media controls and the Windows
 //! taskbar buttons, which need the window, move to the new player.
 
-use egui::{pos2, vec2, Align2, CornerRadius, FontId, Rect, RichText, Sense, Stroke, Ui};
+use egui::{pos2, vec2, CornerRadius, Rect, RichText, Sense, Stroke, Ui};
 use realhires::profiles::{self, NameProblem, Profiles, FIRST};
 use realhires::tr;
 
 use crate::look::{self, Palette};
 use crate::player::{ConfirmAction, NameAction, Player};
 
-pub const PICKER_ID: &str = "profiles-picker";
+const PICKER_ID: &str = "profiles-picker";
+/// 2.64: how large the pictures of Who's Listening? are drawn in the desktop's window at least
+/// and at most (their radius), and how many stand in a row at most.
+const PICKER_RADIUS: std::ops::RangeInclusive<f32> = 40.0..=140.0;
+const PICKER_ROW: usize = 6;
 
 /// The app's side of the profiles.
 pub struct ProfileUi {
@@ -32,6 +37,8 @@ pub struct ProfileUi {
     pub picker: bool,
     /// each tile of Who's Listening? as drawn last: (profile id, or "" for Add Profile, where)
     pub tiles: Vec<(String, Rect)>,
+    /// 2.64: where the X of Who's Listening? was drawn last (None on a phone, which has Back)
+    pub picker_close: Option<Rect>,
     /// 2.28: the profiles' own pictures as textures (None: none), read once per change
     pub pictures: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// 2.28: the Profile Picture window
@@ -59,6 +66,7 @@ impl ProfileUi {
             switch_to: None,
             picker,
             tiles: vec![],
+            picker_close: None,
             pictures: Default::default(),
             picture_win: None,
             stats_win: None,
@@ -300,25 +308,70 @@ struct PickerTaps {
     tiles: Vec<(String, Rect)>,
 }
 
-/// Who's Listening?'s tiles, `per_row` in a row: each profile's picture (`radius` across) and
-/// name, then Add Profile while there is room for one more.
-#[allow(clippy::too_many_arguments)]
-fn picker_tiles(ui: &mut Ui, pal: &Palette, list: &[profiles::Profile], own: &[Option<egui::TextureHandle>], in_use: &str, room: bool, per_row: usize, tile: egui::Vec2, radius: f32, t: &mut PickerTaps) {
-    let count = list.len() + usize::from(room);
+/// How Who's Listening?'s tiles are laid out: `per_row` in a row, each `size` with a picture of
+/// `radius`; `centred`: every row in the middle of the page (else from the left).
+struct Tiles {
+    per_row: usize,
+    size: egui::Vec2,
+    radius: f32,
+    centred: bool,
+}
+
+impl Tiles {
+    /// From a picture's middle to its name's.
+    fn to_name(radius: f32) -> f32 {
+        radius + (radius * 0.32).max(18.0)
+    }
+
+    /// 2.64: the desktop's: the pictures as large as `room` allows for `count` of them, in rows
+    /// that differ by one tile at most; `gap` is what stands between two tiles.
+    fn filling(room: egui::Vec2, count: usize, gap: egui::Vec2) -> Tiles {
+        let count = count.max(1);
+        let (least, most) = (*PICKER_RADIUS.start(), *PICKER_RADIUS.end());
+        let mut radius = (room.min_elem() * 0.2).clamp(least, most).round();
+        loop {
+            let size = vec2(2.0 * radius + 36.0, 12.0 + radius + Tiles::to_name(radius) + 22.0);
+            let fit = (((room.x + gap.x) / (size.x + gap.x)).floor() as usize).clamp(1, PICKER_ROW);
+            let rows = count.div_ceil(fit);
+            if radius <= least || rows as f32 * (size.y + gap.y) - gap.y <= room.y {
+                return Tiles { per_row: count.div_ceil(rows), size, radius, centred: true };
+            }
+            radius = (radius - 4.0).max(least);
+        }
+    }
+
+    fn height(&self, count: usize, gap: f32) -> f32 {
+        count.div_ceil(self.per_row) as f32 * (self.size.y + gap) - gap
+    }
+}
+
+/// Who's Listening?'s tiles: each profile's picture and name, then Add Profile while there is
+/// room for one more.
+fn picker_tiles(ui: &mut Ui, pal: &Palette, what: &Picker, tiles: &Tiles, t: &mut PickerTaps) {
+    let Picker { list, own, in_use, room, .. } = what;
+    let Tiles { per_row, size, radius, centred } = *tiles;
+    let count = list.len() + usize::from(*room);
+    let font = || look::text((14.0 * radius / 40.0).min(20.0));
+    let width = ui.available_width();
     for row in 0..count.div_ceil(per_row) {
         ui.horizontal(|ui| {
-            for i in row * per_row..((row + 1) * per_row).min(count) {
-                let (rect, resp) = ui.allocate_exact_size(tile, Sense::click());
+            let these = row * per_row..((row + 1) * per_row).min(count);
+            if centred {
+                let used = these.len() as f32 * (size.x + ui.spacing().item_spacing.x) - ui.spacing().item_spacing.x;
+                ui.add_space(((width - used) / 2.0).max(0.0));
+            }
+            for i in these {
+                let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
                 if resp.hovered() {
                     ui.painter().rect_filled(rect, CornerRadius::same(10), pal.row_hover);
                 }
                 let center = pos2(rect.center().x, rect.top() + 12.0 + radius);
-                let label_at = pos2(rect.center().x, center.y + radius + 18.0);
+                let label_at = pos2(rect.center().x, center.y + Tiles::to_name(radius));
                 match list.get(i) {
                     Some(prof) => {
-                        let ring = (prof.id == in_use).then_some(pal.accent);
+                        let ring = (prof.id == *in_use).then_some(pal.accent);
                         crate::profilepic::paint_avatar(ui.painter(), center, radius, prof, ring, own[i].as_ref());
-                        let name = crate::pages::elided(ui, &prof.name, look::text(14.0 * radius / 40.0), pal.text, rect.width() - 8.0);
+                        let name = crate::pages::elided(ui, &prof.name, font(), pal.text, rect.width() - 8.0);
                         ui.painter().galley(label_at - name.size() / 2.0, name, pal.text);
                         if resp.clicked() {
                             t.chosen = Some(prof.id.clone());
@@ -327,8 +380,11 @@ fn picker_tiles(ui: &mut Ui, pal: &Palette, list: &[profiles::Profile], own: &[O
                     }
                     None => {
                         ui.painter().circle_stroke(center, radius, Stroke::new(2.0, pal.secondary));
-                        ui.painter().text(center, Align2::CENTER_CENTER, "+", FontId::proportional(radius), pal.secondary);
-                        let name = crate::pages::elided(ui, tr!("Add Profile"), look::text(14.0 * radius / 40.0), pal.secondary, rect.width() - 8.0);
+                        // (two lines: a font's + stands under the middle, which shows at this size)
+                        let (arm, line) = (radius * 0.26, Stroke::new((radius * 0.07).max(2.0), pal.secondary));
+                        ui.painter().line_segment([center - vec2(arm, 0.0), center + vec2(arm, 0.0)], line);
+                        ui.painter().line_segment([center - vec2(0.0, arm), center + vec2(0.0, arm)], line);
+                        let name = crate::pages::elided(ui, tr!("Add Profile"), font(), pal.secondary, rect.width() - 8.0);
                         ui.painter().galley(label_at - name.size() / 2.0, name, pal.secondary);
                         if resp.clicked() {
                             t.add = true;
@@ -341,10 +397,10 @@ fn picker_tiles(ui: &mut Ui, pal: &Palette, list: &[profiles::Profile], own: &[O
     }
 }
 
-/// The page of profiles to choose from: on a phone a page of its own over the whole screen (the
-/// user's ask of 2026-12-14, issue #96: it popped up as a sheet at the start), with two big
-/// pictures in a row, else a window.  `room`: Add Profile is there; `manage`: Manage Profiles;
-/// `keys`: nothing is open over it.  Whether it stays open, and what was tapped.
+/// The page of profiles to choose from, over the whole screen or window: on a phone (the user's
+/// ask of 2026-12-14, issue #96: it popped up as a sheet at the start) with two big pictures in
+/// a row, on the desktop `whole_window()`.  `room`: Add Profile is there; `manage`: Manage
+/// Profiles; `keys`: nothing is open over it.  Whether it stays open, and what was tapped.
 struct Picker<'a> {
     title: &'a str,
     list: &'a [profiles::Profile],
@@ -356,61 +412,95 @@ struct Picker<'a> {
 }
 
 fn picker_page(p: &mut Player, ctx: &egui::Context, pal: &Palette, what: Picker) -> (bool, PickerTaps) {
-    let Picker { title, list, own, in_use, room, manage, keys } = what;
-    let screen = ctx.content_rect();
     let mut open = true;
     let mut t = PickerTaps::default();
     if crate::phone::is_phone(ctx) {
-        let page = crate::phone::full_page(ctx, pal, "profiles", title, !keys, |ui| {
+        let page = crate::phone::full_page(ctx, pal, "profiles", what.title, !what.keys, |ui| {
             ui.add_space(12.0);
             let width = ui.available_width();
             let per_row = if width > 470.0 { 3 } else { 2 };
-            let tile = vec2(((width - 8.0 * per_row as f32) / per_row as f32).min(180.0), 190.0);
-            let used = (tile.x + ui.spacing().item_spacing.x) * per_row.min(list.len() + usize::from(room)) as f32;
+            let size = vec2(((width - 8.0 * per_row as f32) / per_row as f32).min(180.0), 190.0);
+            let used = (size.x + ui.spacing().item_spacing.x) * per_row.min(what.list.len() + usize::from(what.room)) as f32;
             ui.horizontal(|ui| {
                 ui.add_space(((width - used) / 2.0).max(0.0));
-                ui.vertical(|ui| picker_tiles(ui, pal, list, own, in_use, room, per_row, tile, 56.0, &mut t));
+                ui.vertical(|ui| picker_tiles(ui, pal, &what, &Tiles { per_row, size, radius: 56.0, centred: false }, &mut t));
             });
             ui.add_space(16.0);
             ui.vertical_centered(|ui| {
-                if manage && ui.add(egui::Button::new(RichText::new(tr!("Manage Profiles")).size(15.0)).frame(false).min_size(vec2(0.0, 44.0))).clicked() {
+                if what.manage && ui.add(egui::Button::new(RichText::new(tr!("Manage Profiles")).size(15.0)).frame(false).min_size(vec2(0.0, 44.0))).clicked() {
                     t.manage = true;
                 }
             });
         });
         p.phone.page_hits = vec![("back", page.back_rect), ("title", page.title_rect)];
+        p.profiles.picker_close = None;
         open = !page.back;
     } else {
-        egui::Window::new(title)
-            .id(egui::Id::new(PICKER_ID))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .max_size(screen.size() - vec2(20.0, 40.0))
-            .constrain_to(screen)
-            .pivot(Align2::CENTER_CENTER)
-            .default_pos(screen.center())
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().max_height(screen.height() - 160.0).show(ui, |ui| {
-                    let per_row = (((screen.width() - 80.0) / 124.0).floor() as usize).clamp(2, 5);
-                    let count = list.len() + usize::from(room);
-                    ui.set_width(per_row.min(count) as f32 * 124.0);
-                    picker_tiles(ui, pal, list, own, in_use, room, per_row, vec2(116.0, 132.0), 40.0, &mut t);
-                });
-                if manage {
-                    ui.add_space(8.0);
-                    ui.vertical_centered(|ui| {
-                        if ui.link(tr!("Manage Profiles")).clicked() {
-                            t.manage = true;
-                        }
-                    });
-                }
-            });
+        let (close, closed) = whole_window(ctx, pal, &what, &mut t);
+        p.profiles.picker_close = Some(close);
+        open = !closed;
     }
-    if keys && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if what.keys && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         open = false;
     }
     (open, t)
+}
+
+/// 2.64 (the user's ask of 2026-12-28, "Use full size for selecting profiles"; it was a small
+/// window in the middle): the desktop's Who's Listening? over the whole window: the question,
+/// the pictures as large as the window allows and Manage Profiles in the middle, an X at the top
+/// right.  Where the X is, and whether it was clicked.
+fn whole_window(ctx: &egui::Context, pal: &Palette, what: &Picker, t: &mut PickerTaps) -> (Rect, bool) {
+    const BAR: f32 = 56.0; // the X's row
+    const UNDER_TITLE: f32 = 32.0;
+    const MANAGE: f32 = 76.0; // Manage Profiles with the room over it
+    let screen = ctx.content_rect();
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new(PICKER_ID));
+    // painted apart from the page, whose first frame egui keeps invisible: at the start nothing
+    // of the profile used last is seen under it
+    let whole = ctx.viewport_rect();
+    ctx.layer_painter(layer).with_clip_rect(whole).rect_filled(whole, 0.0, pal.bg);
+    egui::Area::new(layer.id)
+        .order(layer.order)
+        .fixed_pos(screen.min)
+        .constrain(false)
+        .fade_in(false)
+        .interactable(what.keys) // (a click beside a dialog must not lift the page over it)
+        .show(ctx, |ui| {
+            // (the page under it is neither clicked nor scrolled)
+            ui.allocate_exact_size(screen.size(), if what.keys { Sense::click() } else { Sense::hover() });
+            let inner = Rect::from_min_max(screen.min + vec2(48.0, BAR), screen.max - vec2(48.0, 24.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
+                let gap = vec2(ui.spacing().item_spacing.x, 16.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let count = what.list.len() + usize::from(what.room);
+                let title = ui.painter().layout(what.title.to_string(), look::title(36.0), pal.text, inner.width()).size().y;
+                let others = title + UNDER_TITLE + if what.manage { MANAGE } else { 0.0 };
+                let tiles = Tiles::filling(vec2(inner.width(), inner.height() - others), count, gap);
+                let spare = inner.height() - others - tiles.height(count, gap.y);
+                egui::ScrollArea::vertical().id_salt("profiles-page").auto_shrink([false, false]).show(ui, |ui| {
+                    // in the middle of the window, not of what the X's row leaves
+                    ui.add_space(((spare - BAR + 24.0) / 2.0).max(0.0));
+                    ui.add(egui::Label::new(RichText::new(what.title).font(look::title(36.0)).color(pal.text)).selectable(false));
+                    ui.add_space(UNDER_TITLE);
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing = gap;
+                        picker_tiles(ui, pal, what, &tiles, t);
+                    });
+                    if what.manage {
+                        ui.add_space(MANAGE - 40.0);
+                        t.manage = ui.add(egui::Button::new(RichText::new(tr!("Manage Profiles")).size(15.0)).min_size(vec2(160.0, 40.0))).clicked();
+                    }
+                });
+            });
+            let corner = Rect::from_min_size(pos2(screen.right() - 48.0, screen.top() + 12.0), vec2(36.0, 36.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| {
+                let r = crate::icons::button(ui, crate::icons::Icon::Close, 36.0, false, true, tr!("Close"));
+                (r.rect, r.clicked())
+            })
+            .inner
+        })
+        .inner
 }
 
 /// 2.58: Who's Listening? with the profiles of the computer whose library is in use: the one
