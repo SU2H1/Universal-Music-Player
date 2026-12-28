@@ -1,8 +1,8 @@
 ## What's new in <version>
 
-**Genres from Wikipedia come first.** Since 1.19.0 the app adds the genres that albums have on Wikipedia, but it looked up all artists and composers before the first album. In a large library that took hours. Albums now come first. For albums whose Wikipedia page the app knows already, one short request is enough, so most of your genres should be there within minutes after the update. The other albums follow, then the artists, then the composers.
+**Composers written with slashes are divided.** A song by "Al Nichol/Howard Kaylan/Jim Pons/John Barbata/Mark Volman" was on one card with all five names. It is now on the page of each of them, and renaming one of them changes only that name. Names such as "AC/DC" stay whole, and artists are divided as before. Your files are not changed.
 
-**Each composer has their own card.** A song by "Isaac Hayes, David Porter" was on one card with both names, without a photo, unless one of them also stood alone in another song. It is now on the page of each of them. Names written the other way round, such as "Bach, Johann Sebastian", stay one composer. Your files are not changed.
+After the update the app looks up photos and descriptions for the newly divided composers, and goes on with what was still missing. Everything it found before is kept and not looked up again.
 
 ## Download and install
 
