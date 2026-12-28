@@ -14,6 +14,39 @@ A lossless file that was made from an AAC file is not lossless, but **Quality Ch
 
 How it works, and what it cannot do, is in the [README](https://github.com/SU2H1/Universal-Music-Player#songs-made-from-aac).
 
+### Photos or album covers for artists
+
+The cards of the **Artists** and **Album Artists** pages now show the artist's photo from Wikipedia. Where no photo is found, they show album covers as before. You choose which:
+
+- **For the whole page**: the **Pictures** button next to **Sort** switches between **Wikipedia Photos** and **Album Covers**.
+- **For one artist**: **Picture** in the artist's menu (right-click the card, or **…** on the artist's page) has **Wikipedia Photo**, **Album Covers** and, once you chose one with **Choose Photo…**, **Your Photo**.
+
+The photos are looked up in the background after each library update, one at a time, so in a large library it takes a while until all of them are there. **Settings → Library → Artist and album information from the internet** turns the lookup off.
+
+### Composers like artists
+
+The **Composers** page has the same pictures, the same two choices and the same **Sort** as Artists. A composer's page now opens with the photo, **Play**, **Shuffle** and a short description from Wikipedia, then the albums with the composer's songs, and those songs as a list under them.
+
+To find a composer who is not an artist in your library, the app also sends the title of one or two of the composer's songs to MusicBrainz.
+
+### Two artists with the same name
+
+When two artists share a name, their albums were on one page: Doja Cat's "Planet Her" on the page of Eve, the Japanese singer, because the American rapper Eve is a guest on it. Now each of them can have a page, and you do not have to edit any tags.
+
+- **Tell them apart:** open the artist's page, right-click the album that is not theirs and choose **Different Artist with the Same Name…**. The app asks what it should call the other artist ("Eve (2)" is filled in), and the album moves to that artist's own page. If you had hidden the album, **Show 1 hidden album** under the page's counts brings it into view first.
+- **They are two artists everywhere:** on Artists, Album Artists and Composers, in the search, Your Stats, shuffle and For You, each with their own photo and description.
+- **Your files stay as they are:** only the app uses the new name, and your songs and albums go on showing the name in their tags.
+- **Changed your mind?** **Same Artist as “Eve”** in the album's menu takes it back. **Rename artist…** changes what the app calls the other one, and choosing both artists and **Merge…** makes them one again.
+
+To find the photo and description of the other artist, the app may also send the title and the album of one or two of their songs to MusicBrainz, together with the artist's name in the tags.
+
+### Fixed
+
+- **Windows:** the window no longer stops for some seconds while the first music video opens, and there is no white flash before YouTube's player.
+- The hint in an add-on's text field can be read in light themes.
+- In a narrow window, **Sort** no longer covers the text under the page's title while cards are selected.
+- Add-ons that ask for a song's lyrics get those of another computer's songs too, for example Karaoke.
+
 ## Download
 
 Pick the package for your computer, unpack it and run it (on Windows, or run the installer). FFmpeg is bundled, so nothing else has to be installed.
