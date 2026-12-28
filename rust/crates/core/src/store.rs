@@ -302,6 +302,12 @@ impl ResultStore {
         Ok(ResultStore { path, graphs_limit: graphs_mb.max(0.0) * 1e6, graph_writes: 0, db })
     }
 
+    /// Open the store only to look saved results up: without a limit for the graphs, so that
+    /// closing it never drops one.
+    pub fn open_to_look_up(path: Option<&Path>) -> Result<ResultStore, StoreError> {
+        ResultStore::open(path, f64::INFINITY)
+    }
+
     fn connect(path: &Path) -> Result<Connection, ConnectError> {
         let db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(30))?;
@@ -728,7 +734,11 @@ impl ResultStore {
                     .execute("UPDATE results SET graphs=NULL, spectro=NULL, gbytes=0 WHERE rowid=?1", params![id])?;
             }
             self.db.execute_batch("COMMIT")?;
-            self.db.execute_batch("PRAGMA incremental_vacuum")
+            // one step gives back one page only, so it has to run to its end
+            let mut vacuum = self.db.prepare("PRAGMA incremental_vacuum")?;
+            let mut pages = vacuum.query([])?;
+            while pages.next()?.is_some() {}
+            Ok(())
         })();
         if let Err(e) = res {
             self.rollback();
@@ -900,6 +910,45 @@ mod tests {
         let schema: String = st.db.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).unwrap();
         assert_eq!(schema, "1");
         drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A store in a folder of its own with `n` results that have graphs of about 60 KB each.
+    fn with_graphs(name: &str, n: usize) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rhr-store-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap();
+        let add = "INSERT INTO results (path, skey, fp, size, mtime_ns, limit_s, whole, detector, app_version, saved, used, \
+                   result, spectro, gbytes) VALUES (?1, 'k', '', 1, 1, 0, 1, 1, '', 0, ?2, '{}', zeroblob(60000), 60000)";
+        for i in 0..n {
+            st.db.execute(add, params![format!("{i}.flac"), i as f64]).unwrap();
+        }
+        dir
+    }
+
+    /// Only looking a result up (the library's own data does, `librarydatawin.rs`) used to delete
+    /// every saved graph when the store was closed again.
+    #[test]
+    fn a_store_opened_to_look_results_up_keeps_the_graphs() {
+        let dir = with_graphs("lookups", 5);
+        drop(ResultStore::open_to_look_up(Some(&dir.join("r.sqlite"))).unwrap());
+        let st = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap();
+        assert_eq!(st.stats().graph_bytes, 300_000);
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Graphs above the limit are dropped, and the file becomes smaller by them.
+    #[test]
+    fn dropped_graphs_give_their_space_back() {
+        let dir = with_graphs("space", 100);
+        let before = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap().stats();
+        assert!(before.graph_bytes == 6_000_000 && before.disk_bytes > 6_000_000, "{}", before.disk_bytes);
+        drop(ResultStore::open(Some(&dir.join("r.sqlite")), 1.0).unwrap());
+        let after = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap().stats();
+        assert_eq!((after.results, after.graph_bytes), (100, 900_000));
+        assert!(after.disk_bytes < 1_500_000, "{} bytes on the disk", after.disk_bytes);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
