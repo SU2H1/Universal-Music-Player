@@ -4416,3 +4416,9 @@ for on or off".
 - **On by default**, with one switch in Settings → Library. It needs the information from the internet, which has its own.
 - The English article first, then the Japanese one, whatever the app's language, because the map's names are English; the links
   of a Japanese article are followed to the English articles' titles.
+- **2.65.2: albums before artists and composers** in the background run (the user: "The wiki genre thing, will it automatically
+  run after update?", with a log that showed composers only). The albums whose article is known, which need Wikipedia alone,
+  come before everything else.
+- **2.65.2: each composer of a list on their own**, also when none of them stands alone in another song. The user had asked for
+  it in 2.9.1 (常田大希、中村佳穂); it was built now because such lists were looked up as one person. Who may be one person
+  stays whole.

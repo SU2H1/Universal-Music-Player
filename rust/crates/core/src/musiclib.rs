@@ -1593,6 +1593,32 @@ pub fn split_artists_with(
     out
 }
 
+/// 2.65.2: whether a piece of a composer field is certainly a list of people ("Isaac Hayes, David
+/// Porter", "常田大希、中村佳穂") although none of them is known on their own: its first part and one
+/// more are whole names (two words, or 3 to 8 letters with a kanji or Hangul among them).  Not one
+/// person's name turned around ("Bach, Johann Sebastian", "Vaughan Williams, Ralph, 1872-1958"),
+/// one with "Jr.", a band's ("神様、僕は気づいてしまった"), or a name that is never split.
+fn lists_people(piece: &str) -> bool {
+    if whole_artist_names().contains(&artist_key(piece)) {
+        return false;
+    }
+    let chars: Vec<char> = piece.chars().collect();
+    let parts: Vec<String> = split_spans(&chars, &[", ", " / ", "、", "，", "／"])
+        .into_iter()
+        .map(|(a, b)| chars[a..b].iter().collect::<String>().trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let named = |p: &String| {
+        let east = |c: char| matches!(c, '\u{3400}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7A3}');
+        p.split_whitespace().count() > 1 || (p.chars().any(east) && (3..=8).contains(&p.chars().count()))
+    };
+    let no_name = |p: &String| {
+        let p = p.trim_end_matches('.').to_lowercase();
+        ["jr", "sr", "ii", "iii"].contains(&p.as_str()) || !p.chars().any(char::is_alphabetic)
+    };
+    parts.first().is_some_and(named) && parts.iter().filter(|p| named(p)).count() > 1 && !parts.iter().any(no_name)
+}
+
 /// The artists of one piece of an artist field (between ';' and "feat."), as
 /// `split_artists_with()` describes.  2.28: a piece of featured artists (`featured`, after
 /// "feat.") is cut even when none of its parts is known on its own: only names of `whole`,
@@ -1715,15 +1741,40 @@ pub fn album_artists(tracks: &[Track]) -> Vec<Group> {
 
 /// Casefolded names that stand on their own in a composer field, or as an artist (2.9.1:
 /// the composers' own `known_artists()`, so that "X、Y" is split when X wrote or sang a
-/// song alone).
+/// song alone).  2.65.2: and everyone of a field that is certainly a list (`lists_people()`), or
+/// that is split for one of its names: who has a page has it for the songs of every field.
 pub fn known_composers(tracks: &[Track]) -> std::collections::HashSet<String> {
     let mut known = known_artists(tracks);
+    let mut whole: Vec<String> = vec![]; // the pieces of several parts not split so far
+    let mut seen = std::collections::HashSet::new();
     for t in tracks {
+        if t.composer.is_empty() || !seen.insert(t.composer.as_str()) {
+            continue;
+        }
         for piece in artist_pieces(&t.composer) {
+            let chars: Vec<char> = piece.chars().collect();
+            let parts = split_spans(&chars, &MAYBE_SEPARATORS);
+            if lists_people(&piece) {
+                known.extend(clean_names(parts.iter().map(|&(a, b)| chars[a..b].iter().collect()).collect()).iter().map(|n| casefold(n)));
+            } else if parts.len() > 1 {
+                whole.push(piece.clone());
+            }
             known.insert(casefold(&piece));
         }
     }
-    known
+    loop {
+        let (before, left) = (known.len(), whole.len());
+        whole.retain(|piece| {
+            let names = split_artists(piece, &known);
+            if names.len() > 1 {
+                known.extend(names.iter().map(|n| casefold(n)));
+            }
+            names.len() < 2
+        });
+        if known.len() == before || whole.len() == left {
+            return known;
+        }
+    }
 }
 
 /// Per composer.  2.9.1 (the user's ask: a song by "常田大希、中村佳穂" was missing from
@@ -2610,6 +2661,43 @@ mod tests {
         // the artist pages split ", " the same way already (2.1)
         let artists_known = known_artists(&lib);
         assert_eq!(split_artists("☆Taku Takahashi, TeddyLoid", &artists_known), ["☆Taku Takahashi", "TeddyLoid"]);
+    }
+
+    /// 2.65.2 (the user's log of 2026-12-28, where "Jack Patterson, Ina Wroldsen, Steve Mac, Ammar
+    /// Malik" was looked up as one composer, beside a Jack Patterson of his own): everyone of a
+    /// list of people has a page, and who has a page has it for every field that names them.
+    #[test]
+    fn everyone_of_a_list_of_composers_has_a_page() {
+        let names = |fields: &[&str]| -> Vec<String> {
+            let song = |(i, c): (usize, &&str)| Track { path: format!("/m/l{i}.flac"), artist: "Clean Bandit".into(), composer: c.to_string(), ..Default::default() };
+            composers(&fields.iter().enumerate().map(song).collect::<Vec<_>>()).into_iter().map(|g| format!("{} {}", g.name, g.tracks.len())).collect()
+        };
+        assert_eq!(names(&["Jack Patterson, Ina Wroldsen, Steve Mac"]), ["Ina Wroldsen 1", "Jack Patterson 1", "Steve Mac 1"]);
+        assert_eq!(names(&["Isaac Hayes, David Porter", "David Porter & Isaac Hayes"]), ["David Porter 2", "Isaac Hayes 2"]);
+        assert_eq!(names(&["Ann Lind, Bo Penner & Cleo Marsh"]), ["Ann Lind 1", "Bo Penner 1", "Cleo Marsh 1"]);
+        assert_eq!(names(&["Jack Patterson, Skrillex, Diplo"]), ["Jack Patterson, Skrillex, Diplo 1"], "one whole name is not enough");
+        assert_eq!(names(&["常田大希、中村佳穂"]), ["中村佳穂 1", "常田大希 1"]);
+        // through one another: Skrillex beside a known name, so in the next field too
+        assert_eq!(names(&["Diplo", "Diplo, Skrillex", "Skrillex, Benga"]), ["Benga 1", "Diplo 2", "Skrillex 2"]);
+        // one person's name turned around, or a duo, is none
+        for one in [
+            "Bach, Johann Sebastian",
+            "Dvořák, Antonín",
+            "Vaughan Williams, Ralph",
+            "Vaughan Williams, Ralph, 1872-1958",
+            "Harry Connick, Jr., Marc Shaiman",
+            "Earth, Wind & Fire",
+            "Crosby, Stills, Nash & Young",
+            "Burt Bacharach & Hal David",
+            "Lennon/McCartney",
+            "神様、僕は気づいてしまった",
+        ] {
+            assert_eq!(names(&[one]), [format!("{one} 1")]);
+        }
+        // renaming one of them changes that name only
+        let t = Track { composer: "Isaac Hayes, David Porter".into(), ..Default::default() };
+        let known = known_composers(std::slice::from_ref(&t));
+        assert_eq!(renamed_artists(&t.composer, &["David Porter".to_string()], "D. Porter", &known), "Isaac Hayes, D. Porter");
     }
 
     /// 2.6 (1ad, 1ae): names with a comma, & or / that are one artist stay whole.
