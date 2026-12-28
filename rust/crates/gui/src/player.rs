@@ -843,7 +843,7 @@ pub fn cell_text(t: &Track, col: SongCol) -> String {
         SongCol::Album => tr_name(&t.display_album()).to_string(),
         SongCol::AlbumArtist => t.album_artist.clone(),
         SongCol::Composer => t.composer.clone(),
-        SongCol::Genre => t.genre.clone(),
+        SongCol::Genre => t.genre_field().into_owned(),
         SongCol::Year => t.year.clone(),
         SongCol::Disc => if t.disc > 0 { t.disc.to_string() } else { String::new() },
         SongCol::Time => fmt_time(t.duration),
@@ -976,6 +976,8 @@ pub struct Player {
     pub group_play_rect: Option<Rect>,
     /// 2.32: artist photos and album descriptions (`webinfo.rs`)
     pub(crate) webinfo: crate::webinfo::WebInfo,
+    /// 2.65: the genres albums have on Wikipedia (`albumgenres.rs`)
+    pub(crate) album_genres: crate::albumgenres::AlbumGenres,
     /// where the album page drew its "…" (the album's menu; 2.6, 1r: for the tests)
     pub album_more_rect: Option<Rect>,
     /// Details: per song its comment tag (None while ffprobe reads it) and saved verdict
@@ -1383,7 +1385,10 @@ impl Player {
         // 2.62: the artists that share a name, before the library is grouped
         realhires::samename::use_names(&state.same_names);
         phone_volume(&mut state);
-        let tracks = Library::open(None).map(|l| l.tracks()).unwrap_or_default();
+        let mut tracks = Library::open(None).map(|l| l.tracks()).unwrap_or_default();
+        // 2.65: with the genres their albums have on Wikipedia
+        let mut album_genres = crate::albumgenres::AlbumGenres::default();
+        album_genres.give(&mut tracks, &state.genre_names, crate::albumgenres::turned_on(&scanner.cfg));
         let mut engine = Engine::new();
         let (details_tx, details_rx) = mpsc::channel();
         engine.set_gain(engine_gain(&state, scanner.cfg.bit_perfect));
@@ -1434,6 +1439,7 @@ impl Player {
             group_title_rect: None,
             group_play_rect: None,
             webinfo: Default::default(),
+            album_genres,
             album_more_rect: None,
             details_extra: HashMap::new(),
             details_song: String::new(),
@@ -1703,7 +1709,12 @@ impl Player {
     /// The library grouped again from the songs it holds (2.6, 1ae: the artist names that are
     /// never split changed): artists, albums and every page's lists follow.
     pub fn regroup_library(&mut self) {
-        let tracks = self.lib.tracks.clone();
+        let tracks = self.with_wiki_genres(self.lib.tracks.clone());
+        self.regroup_with(tracks);
+    }
+
+    /// ... from these songs.
+    pub(crate) fn regroup_with(&mut self, tracks: Vec<Track>) {
         self.lib = LibView::new(tracks).keeping(&mut self.lib).hiding(&self.state.hidden_albums);
         self.covers.library_changed(&self.lib.albums);
         if let Some(q) = self.queue.as_mut() {
@@ -1747,7 +1758,7 @@ impl Player {
             self.scanner.load_fakes(); // 2.50.4: the badges, for the files as they are now
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
-            let mut read = LibView::new(tracks);
+            let mut read = LibView::new(self.with_wiki_genres(tracks));
             self.hidden_albums_follow(&read); // 2.42
             if self.same_names_follow(&read) {
                 read = LibView::new(read.tracks); // 2.62: grouped again with the albums' new keys
@@ -2929,6 +2940,10 @@ impl Player {
             }
         }
         if paths.is_empty() {
+            // 2.65: genres that only Wikipedia names are renamed in the app
+            if kind == "genres" && from.iter().any(|f| f.trim() != new) && self.wiki_genres_only(&from, &new) {
+                return Ok(());
+            }
             return Err(i18n::fill(i18n::tr(texts.same), &[("new", new.clone())]));
         }
         if kind != "genres" && kind != "composers" {
@@ -3448,7 +3463,7 @@ impl Player {
             }
         }
         let (since, until) = realhires::stats::period_range(&self.stats_period, wall_clock());
-        let plays = self.history.as_ref().map(|h| h.plays(since, until)).unwrap_or_default();
+        let plays = self.plays_with_genres(since, until);
         let st = realhires::stats::compute(&plays, &realhires::stats::local_parts);
         self.stats_cache = Some((key.0, key.1, st.clone()));
         st
@@ -3642,6 +3657,9 @@ impl Player {
                         }
                     }
                     self.done_selecting();
+                    if kind == "genres" {
+                        self.wiki_genres_renamed(&from, &name); // 2.65: and those from Wikipedia follow
+                    }
                     let cfg = self.scanner.cfg.clone();
                     self.tag_job = Some(crate::editinfo::RenameJob::new(&self.ctx, title, kind, paths, values, name, cfg));
                 }
@@ -3793,6 +3811,7 @@ impl Player {
             self.moods_setting_changed(new.analyse_moods); // 2.4
         }
         if new.online_info != old.online_info
+            || new.wiki_genres != old.wiki_genres // 2.65: the albums looked up before without their genres
             || new.language != old.language
             || new.musicbrainz_server != old.musicbrainz_server
         {
@@ -4042,6 +4061,7 @@ impl Player {
         self.device_eq_tick(); // 2.14 (item 7): the equalizer paired with the output device
         self.dsp_score_tick(); // 2.15 (item 14): the DSP score of Playback info, measured
         self.webinfo_tick(); // 2.32: artist photos and album descriptions found
+        self.wiki_genres_tick(); // 2.65: albums' genres found, or the setting changed
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;

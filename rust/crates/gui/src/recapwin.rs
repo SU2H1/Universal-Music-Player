@@ -372,7 +372,7 @@ impl Player {
             return;
         }
         self.recaps.checked = Some(Instant::now());
-        let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
+        let plays = self.plays_with_genres(0.0, None);
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         let new = recap::due(&self.recaps.list, &plays, &stats::local_parts, now);
         if !new.is_empty() {

@@ -119,6 +119,7 @@ pub mod videolink;
 // Android 1.3.0: the shape of a song for the phone's waveform seek bar
 pub mod waveform;
 pub mod webinfo;
+pub mod wikigenres;
 pub mod vsthost;
 
 /// The version of Real-Hi-Res this port corresponds to (also written into

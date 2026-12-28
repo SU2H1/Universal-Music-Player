@@ -335,6 +335,10 @@ pub struct PlayerState {
     /// player.json ([{artist, name, albums}]), written only when there is one, kept for the
     /// computer (every profile)
     pub same_names: Vec<SameName>,
+    /// 2.65: what the user called genres that only Wikipedia names (`wikigenres::rename()`): no
+    /// file has them, so their name is kept here.  "genre_names" in player.json, written only when
+    /// there is one, kept for the computer (every profile)
+    pub genre_names: crate::wikigenres::Renamed,
     /// 2.61 (the user's ask of 2026-12-27, "you should be able to pick whether jacket image or
     /// wiki image"): page ("artists", which the album artists follow, or "composers") -> the
     /// picture its cards and pages show (`PICTURE_COVER`; the photo from Wikipedia, which is
@@ -468,6 +472,7 @@ impl Default for PlayerState {
             card_order: Default::default(),
             hidden_albums: Default::default(),
             same_names: vec![],
+            genre_names: Default::default(),
             phone_view: PHONE_VIEWS[0].into(),
             phone_songs_only: false,
         }
@@ -1612,6 +1617,10 @@ impl PlayerState {
                 };
                 Value::Array(self.same_names.iter().map(one).collect())
             })
+            // 2.65: only once a genre from Wikipedia was renamed
+            .put_if("genre_names", !self.genre_names.is_empty(), || {
+                Value::Object(self.genre_names.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
+            })
             // 2.48: only once changed
             .put_if("phone_view", self.phone_view != PHONE_VIEWS[0], || Value::Str(self.phone_view.clone()))
             .put_if("phone_songs_only", self.phone_songs_only, || Value::Bool(true))
@@ -1916,6 +1925,10 @@ impl PlayerState {
             for key in s.get("albums").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                 st.set_same_name(of("artist"), of("name"), key);
             }
+        }
+        if let Some(Value::Object(names)) = data.get("genre_names") {
+            let given = |(k, v): &(String, Value)| Some((k.clone(), v.as_str().filter(|v| !v.trim().is_empty())?.to_string()));
+            st.genre_names = names.iter().filter_map(given).collect();
         }
         if let Some(v) = data.get("phone_view").and_then(Value::as_str).filter(|v| PHONE_VIEWS.contains(v)) {
             st.phone_view = v.into();

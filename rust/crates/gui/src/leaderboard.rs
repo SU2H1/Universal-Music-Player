@@ -264,7 +264,7 @@ impl Player {
             }
         }
         let (since, until) = stats::period_range(&self.stats_period, now());
-        let plays = self.history.as_ref().map(|h| h.plays(since, until)).unwrap_or_default();
+        let plays = self.plays_with_genres(since, until);
         let b: Boards = Arc::new(stats::LEADERBOARD_KINDS.iter().map(|k| (*k, stats::leaderboard_by(&plays, k, stats::TOP, by))).collect());
         self.boards_cache = Some((key, self.history_gen, b.clone()));
         b
@@ -290,7 +290,7 @@ impl Player {
                 return (rows.clone(), *older);
             }
         }
-        let plays = self.history.as_ref().map(|h| h.plays(since, until)).unwrap_or_default();
+        let plays = self.plays_with_genres(since, until);
         let rows = stats::leaderboard_by(&plays, self.leaderboard_kind, stats::TOP, self.most.by);
         let first = if unit == "all" { None } else { self.history.as_ref().and_then(|h| h.first_play()) };
         let older = first.is_some_and(|t| t < since);
@@ -311,7 +311,7 @@ impl Player {
                 return (rows.clone(), *totals, *older);
             }
         }
-        let plays = self.history.as_ref().map(|h| h.plays(since, until)).unwrap_or_default();
+        let plays = self.plays_with_genres(since, until);
         let (mine, n, seconds) = stats::genre_plays(&plays, genre);
         let rows = stats::leaderboard_by(&mine, "songs", stats::TOP, self.most.by);
         let first = if unit == "all" { None } else { self.history.as_ref().and_then(|h| h.first_play()) };
@@ -863,7 +863,7 @@ impl Player {
             let Some(r) = rows.iter().find(|r| r.key == *k) else { return vec![] };
             let mut v = vec![r.name.clone(), r.artist.clone()];
             if let Some(t) = (kind == "songs").then(|| p.lib.track(k)).flatten() {
-                v.extend([t.display_album(), t.album_artist.clone(), t.genre.clone(), t.composer.clone()]);
+                v.extend([t.display_album(), t.album_artist.clone(), t.genre_field().into_owned(), t.composer.clone()]);
             }
             v
         });

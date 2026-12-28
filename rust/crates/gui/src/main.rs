@@ -11,6 +11,7 @@
 /// `rust/crates/android/Cargo.toml`), since the APK is built as that crate.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+mod albumgenres; // 2.65: the genres albums have on Wikipedia
 #[cfg(target_os = "android")]
 mod android; // issue #13 item 9: the Android version's start
 mod androidaudio; // issue #13 item 9: the phone's output devices and the one music plays on

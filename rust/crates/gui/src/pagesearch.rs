@@ -98,7 +98,7 @@ fn song_text(lib: &LibView, path: &str) -> String {
                 &album,
                 i18n::tr_name(&album),
                 &t.album_artist,
-                &t.genre,
+                &t.genre_field(),
                 &t.composer,
             ])
         }

@@ -350,6 +350,14 @@ settings! {
            ready. Only the names of the artist, the composer and the album are sent, and for a composer the titles \
            of up to two songs; what is found is kept, so each is looked up once. Off: artists and composers show \
            album covers (or the photo you chose), and no page shows a description."), Bool, None, None, NUMS;
+    // 2.65: the user asked for the genres of albums on Wikipedia, without duplicates and only those
+    // of the Song Map, and for "option for on or off"
+    wiki_genres: bool = true, "Library", "Add the genres albums have on Wikipedia",
+        s("Give every album the genres its Wikipedia page names, beside those in your files: on the album's page, on \
+           Genres, on the Song Map, in the mixes and wherever else genres count. Only genres of the Song Map are \
+           added, and none twice, also when it is written differently (Hip-Hop, hip hop). Your files are not changed. \
+           This needs \"Artist and album information from the internet\", which looks the albums up. Off: only the \
+           genres in your files count."), Bool, None, None, NUMS;
     musicbrainz_server: String = s("https://musicbrainz.org"), "Library", "MusicBrainz server",
         s("Address of the MusicBrainz server the song information comes from. Change it only for a mirror of your \
            own."), Str, None, None, NUMS;

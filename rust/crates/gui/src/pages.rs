@@ -482,7 +482,7 @@ pub fn song_details(t: &Track, album_tracks: usize, comment: &str, verdict: Opti
         (n_!("Album"), dash(&t.album)),
         (n_!("Album artist"), dash(&t.album_artist)),
         (n_!("Composer"), dash(&t.composer)),
-        (n_!("Genre"), dash(&t.genre)),
+        (n_!("Genre"), dash(&t.genre_field())),
         (n_!("Year"), dash(&t.year)),
         (n_!("Track"), track_no),
         (n_!("Disc"), if t.disc > 0 { t.disc.to_string() } else { "—".into() }),
@@ -3059,7 +3059,7 @@ impl Player {
         let pages = realhires::samename::page_names(artists.clone(), track); // 2.62
         let mut rows = song_details(track, n_album, &comment, verdict.as_ref(), &artists);
         rows.extend(crate::moodpages::detail_rows(self.moods.map.get(&track.path))); // 2.4: the estimated mood, tempo and key
-        let genres = self.lib.genre_parts(&track.genre); // 2.6 (1d): each genre a link
+        let genres = self.lib.genre_parts(&track.genre_field()); // 2.6 (1d): each genre a link
         let mut open_genre = None;
         // the labels are English (`song_details()`), shown in the language in use
         self.np_hits.details = rows.iter().map(|(k, v)| format!("{}: {v}", i18n::tr(k))).collect();

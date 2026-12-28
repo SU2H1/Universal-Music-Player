@@ -542,7 +542,7 @@ pub fn field_value(field: &str, t: &Track, ctx: &TabContext) -> FieldValue {
         "artist" => Text(if t.artist.is_empty() { t.album_artist.clone() } else { t.artist.clone() }),
         "album" => Text(t.album.clone()),
         "album_artist" => Text(t.album_artist.clone()),
-        "genre" => Text(t.genre.clone()),
+        "genre" => Text(t.genre_field().into_owned()),
         "composer" => Text(t.composer.clone()),
         "format" => Text(t.codec.to_uppercase()),
         "folder" => Text(crate::paths::parent(&t.path)),

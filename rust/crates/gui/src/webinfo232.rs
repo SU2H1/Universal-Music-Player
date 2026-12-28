@@ -37,7 +37,7 @@ use crate::player::{Page, Player};
 const W: f32 = 1024.0;
 const H: f32 = 768.0;
 
-type Texts = Vec<(String, Rect)>;
+pub(crate) type Texts = Vec<(String, Rect)>;
 
 fn texts_of(out: &egui::FullOutput) -> (Texts, usize) {
     fn walk(shape: &egui::Shape, out: &mut Texts, meshes: &mut usize) {
@@ -63,7 +63,7 @@ fn texts_of(out: &egui::FullOutput) -> (Texts, usize) {
     (v, meshes)
 }
 
-fn isolate(tmp: &std::path::Path) {
+pub(crate) fn isolate(tmp: &std::path::Path) {
     let _ = std::fs::remove_dir_all(tmp);
     std::fs::create_dir_all(tmp).unwrap();
     std::env::set_var("REALHIRES_NO_ANIMATION", "1");
@@ -82,7 +82,7 @@ fn isolate(tmp: &std::path::Path) {
 }
 
 /// `$REALHIRES_WEBINFO` while the test runs (taken away again, also when it fails).
-struct Server;
+pub(crate) struct Server;
 
 impl Drop for Server {
     fn drop(&mut self) {
@@ -91,7 +91,7 @@ impl Drop for Server {
     }
 }
 
-fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Texts, usize) {
+pub(crate) fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Texts, usize) {
     let raw = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))),
         events,
@@ -103,14 +103,14 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Texts, usize
     t
 }
 
-fn settle(ctx: &egui::Context, p: &mut Player, frames: usize) -> (Texts, usize) {
+pub(crate) fn settle(ctx: &egui::Context, p: &mut Player, frames: usize) -> (Texts, usize) {
     for _ in 0..frames {
         run(ctx, p, vec![]);
     }
     run(ctx, p, vec![])
 }
 
-fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+pub(crate) fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
     let t0 = Instant::now();
     while !done(p) {
         assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
@@ -163,28 +163,32 @@ const BAND_EN: &str = "The Example Band is an English band formed in Leeds in 20
 const BAND_JA: &str = "ジ・イグザンプル・バンドは、2015年にリーズで結成されたイギリスのバンドである。\
      美術学校で出会った4人が、パブで古いソウルのカバーを演奏することから始めた。";
 
-struct Fake {
-    url: String,
+pub(crate) struct Fake {
+    pub url: String,
     /// (path with its query, User-Agent)
-    seen: Arc<Mutex<Vec<(String, String)>>>,
+    pub seen: Arc<Mutex<Vec<(String, String)>>>,
+    /// 2.65: the start of the articles, by title, as it is written ("" for the others)
+    pub wikitext: Arc<Mutex<std::collections::HashMap<&'static str, String>>>,
     /// 2.33: each answer takes 150 ms (a background run can be watched and stopped)
     slow: Arc<AtomicBool>,
     /// 2.33: MusicBrainz refuses every request (HTTP 403)
     refuse: Arc<AtomicBool>,
 }
 
-fn fake_services() -> Fake {
+pub(crate) fn fake_services() -> Fake {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
     let (seen2, base) = (seen.clone(), url.clone());
     let (slow, refuse) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let (slow2, refuse2) = (slow.clone(), refuse.clone());
+    let wikitext: Arc<Mutex<std::collections::HashMap<&'static str, String>>> = Default::default();
+    let written = wikitext.clone();
     let photo = picture(300, 400, [210, 30, 40]);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
-            let (seen, base, photo) = (seen2.clone(), base.clone(), photo.clone());
+            let (seen, base, photo, written) = (seen2.clone(), base.clone(), photo.clone(), written.clone());
             let (slow, refuse) = (slow2.load(Ordering::Relaxed), refuse2.load(Ordering::Relaxed));
             std::thread::spawn(move || {
                 let mut buf = [0u8; 16384];
@@ -258,8 +262,14 @@ fn fake_services() -> Fake {
                     let str_of = |t: &str| {
                         realhires::json::dumps(&realhires::json::Value::Str(t.into()), realhires::json::Style::COMPACT)
                     };
+                    let lead = str_of(written.lock().unwrap().get(title).map_or("", String::as_str));
+                    let lead = if path.contains("revisions") {
+                        format!(r#","revisions":[{{"slots":{{"main":{{"contentmodel":"wikitext","content":{lead}}}}}}}]"#)
+                    } else {
+                        String::new()
+                    };
                     let (title, page) = (str_of(title), str_of(text));
-                    json(format!(r#"{{"query":{{"pages":[{{"pageid":1,"ns":0,"title":{title},"extract":{page}}}]}}}}"#))
+                    json(format!(r#"{{"query":{{"pages":[{{"pageid":1,"ns":0,"title":{title},"extract":{page}{lead}}}]}}}}"#))
                 } else if path.starts_with("/commons/w/api.php") {
                     json(format!(
                         r#"{{"query":{{"pages":[{{"ns":6,"title":"File:Example Band 2024.jpg","imageinfo":[{{"thumburl":"{base}/upload/band.png","url":"{base}/upload/band-full.png","descriptionurl":"https://commons.wikimedia.org/wiki/File:Example_Band_2024.jpg","extmetadata":{{"Artist":{{"value":"<a href=\"//commons.wikimedia.org/wiki/User:Jane\">Jane Photographer</a>"}},"LicenseShortName":{{"value":"CC BY-SA 4.0"}}}}}}]}}]}}}}"#
@@ -284,7 +294,7 @@ fn fake_services() -> Fake {
             });
         }
     });
-    Fake { url, seen, slow, refuse }
+    Fake { url, seen, wikitext, slow, refuse }
 }
 
 /// 2.61: who wrote the songs of the tests about composers ("": the others have no composer).
@@ -297,6 +307,15 @@ fn composer_of(title: &str) -> &'static str {
     }
 }
 
+/// 2.65: the genre in the files of the songs of the test about albums' genres.
+fn genre_of(title: &str) -> &'static str {
+    match title {
+        "Neon" => "hip hop",
+        "Hornpipe" => "Folk",
+        _ => "",
+    }
+}
+
 /// A player whose library holds `songs` (title, artist, album, year), each a short tone; a
 /// red cover.png beside the songs of `covered`.
 fn player(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str, &str)], covered: &str) -> Player {
@@ -304,7 +323,7 @@ fn player(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str
 }
 
 /// `player()` with settings of the test's own (`set`).
-fn player_with(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str, &str)], covered: &str, set: impl FnOnce(&mut Settings)) -> Player {
+pub(crate) fn player_with(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str, &str)], covered: &str, set: impl FnOnce(&mut Settings)) -> Player {
     let music = tmp.join("Music");
     for (i, (title, artist, album, year)) in songs.iter().enumerate() {
         let dir = music.join(album);
@@ -321,6 +340,7 @@ fn player_with(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str,
             format!("date={year}"),
             format!("track={}", i + 1),
             format!("composer={}", composer_of(title)),
+            format!("genre={}", genre_of(title)),
         ];
         let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
         for m in &meta {
@@ -338,7 +358,7 @@ fn player_with(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str,
     restart(ctx, songs.len(), cfg)
 }
 
-fn restart(ctx: &egui::Context, songs: usize, cfg: Settings) -> Player {
+pub(crate) fn restart(ctx: &egui::Context, songs: usize, cfg: Settings) -> Player {
     let mut p = Player::new(ctx, cfg, vec![]);
     let t0 = Instant::now();
     while !(p.lib.tracks.len() == songs && !p.library_updating()) {
@@ -349,7 +369,7 @@ fn restart(ctx: &egui::Context, songs: usize, cfg: Settings) -> Player {
     p
 }
 
-fn album_key(p: &Player, title: &str) -> String {
+pub(crate) fn album_key(p: &Player, title: &str) -> String {
     p.lib.albums.iter().find(|a| a.title == title).unwrap_or_else(|| panic!("the album {title}")).key.clone()
 }
 

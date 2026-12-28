@@ -1253,7 +1253,7 @@ pub fn song_json(t: &crate::musiclib::Track) -> Value {
         .put("artist", t.artist.as_str())
         .put("album", t.album.as_str())
         .put("album_artist", t.album_artist.as_str())
-        .put("genre", t.genre.as_str())
+        .put("genre", &*t.genre_field())
         .put("composer", t.composer.as_str())
         .put("year", t.year.as_str())
         .put("track", t.track)

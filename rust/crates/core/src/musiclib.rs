@@ -2,6 +2,7 @@
 //! `realhires/musiclib.py`: the same `library.sqlite` (path, size, mtime_ns,
 //! the track as JSON, and since 2.6 the date added), so both versions share the index.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,7 +41,11 @@ pub struct Track {
     pub artist: String,
     pub album: String,
     pub album_artist: String,
+    /// the file's own genre tag (`genre_field()`: with the ones from Wikipedia)
     pub genre: String,
+    /// 2.65: the genres of its album on Wikipedia that the song does not have itself, joined by
+    /// ", " (`wikigenres::apply()`); never written to the file
+    pub wiki_genre: String,
     pub composer: String,
     pub disc: i64,
     pub track: i64,
@@ -90,6 +95,21 @@ impl Track {
         }
     }
 
+    /// Who the song's album is by: its album artist, else its artist.
+    pub fn album_by(&self) -> String {
+        if self.album_artist.is_empty() { self.display_artist() } else { self.album_artist.clone() }
+    }
+
+    /// The song's genres: those of its tag, and (2.65) those of its album on Wikipedia.  What
+    /// is shown, grouped and compared goes by them; what is written to a file goes by `genre`.
+    pub fn genre_field(&self) -> Cow<'_, str> {
+        match (crate::pyunicode::strip(&self.genre), self.wiki_genre.as_str()) {
+            (_, "") => Cow::Borrowed(&self.genre),
+            ("", wiki) => Cow::Borrowed(wiki),
+            (own, wiki) => Cow::Owned(format!("{own}, {wiki}")),
+        }
+    }
+
     pub fn song(&self) -> Song {
         Song {
             path: self.path.clone(),
@@ -97,7 +117,7 @@ impl Track {
             artist: self.artist.clone(),
             album: self.album.clone(),
             album_artist: self.album_artist.clone(),
-            genre: self.genre.clone(),
+            genre: self.genre_field().into_owned(),
             disc: self.disc,
             track: self.track,
             year: self.year.clone(),
@@ -126,6 +146,7 @@ impl Track {
             .put("size", self.size)
             .put("title", self.title.as_str())
             .put("track", self.track)
+            .put_if("wiki_genre", !self.wiki_genre.is_empty(), || self.wiki_genre.as_str().into())
             .put("year", self.year.as_str())
             .build()
     }
@@ -141,6 +162,7 @@ impl Track {
             album: s("album"),
             album_artist: s("album_artist"),
             genre: s("genre"),
+            wiki_genre: s("wiki_genre"),
             composer: s("composer"),
             disc: i("disc"),
             track: i("track"),
@@ -305,6 +327,7 @@ pub fn track_from_info(info: &AudioInfo, size: i64, mtime_ns: i64) -> Track {
         album: t("album"),
         album_artist: t("album_artist"),
         genre: t("genre"),
+        wiki_genre: String::new(),
         composer: t("composer"),
         disc: number(&t("disc")),
         track: number(&t("track")),
@@ -1200,9 +1223,9 @@ pub fn albums(tracks: &[Track]) -> Vec<Album> {
             Album {
                 key,
                 title: first.display_album(),
-                artist: if first.album_artist.is_empty() { first.display_artist() } else { first.album_artist.clone() },
+                artist: first.album_by(),
                 year: ts.iter().find(|t| !t.year.is_empty()).map(|t| t.year.clone()).unwrap_or_default(),
-                genre: ts.iter().find(|t| !t.genre.is_empty()).map(|t| t.genre.clone()).unwrap_or_default(),
+                genre: ts.iter().map(Track::genre_field).find(|g| !g.is_empty()).map(Cow::into_owned).unwrap_or_default(),
                 tracks: ts,
             }
         })
@@ -1790,10 +1813,11 @@ pub fn genres(tracks: &[Track]) -> Vec<Group> {
     let lists: Vec<Vec<String>> = tracks
         .iter()
         .map(|t| {
+            let field = t.genre_field();
             cache
-                .entry(t.genre.clone())
+                .entry(field.to_string())
                 .or_insert_with(|| {
-                    let v = split_genres(&t.genre, &known);
+                    let v = split_genres(&field, &known);
                     if v.is_empty() { vec!["Unknown Genre".into()] } else { v }
                 })
                 .clone()
@@ -2019,21 +2043,27 @@ pub fn known_genres_with<'a>(
     known
 }
 
-/// The known genres of the library (`known_genres_in()` of every song's genre field).
+/// The known genres of the library (`known_genres_in()` of every song's genre tag), and of
+/// those from Wikipedia (2.65) the ones with "/" or "&" in them, which stay whole; the others
+/// do not count, so that they never split a tag that was whole before ("Rock/Pop").
 pub fn known_genres(tracks: &[Track]) -> std::collections::HashSet<String> {
-    known_genres_in(tracks.iter().map(|t| t.genre.as_str()))
+    let mut known = known_genres_in(tracks.iter().map(|t| t.genre.as_str()));
+    let wiki: std::collections::HashSet<&str> = tracks.iter().flat_map(|t| t.wiki_genre.split(", ")).collect();
+    known.extend(wiki.into_iter().filter(|g| g.contains(['/', '&'])).map(genre_key));
+    known
 }
 
 /// The genre field after its genres named in `from` become `to` (renaming or merging
 /// genres, 2.6 1d): in a field of several only those change, the others and the
 /// separators stay, and a genre the field would then have twice is kept once; a field
-/// without genres (the songs without a genre) becomes `to`.
+/// without genres becomes `to` when "Unknown Genre" is in `from` (2.65: a song without a
+/// genre of its own can be in a genre that comes from Wikipedia).
 pub fn renamed_genres(field: &str, from: &[String], to: &str, known: &std::collections::HashSet<String>) -> String {
     let spans = genre_spans(field, known);
-    if spans.is_empty() {
-        return to.to_string();
-    }
     let from: std::collections::HashSet<String> = from.iter().map(|f| casefold(crate::pyunicode::strip(f))).collect();
+    if spans.is_empty() {
+        return if from.contains(&casefold("Unknown Genre")) { to.to_string() } else { field.to_string() };
+    }
     let mut seen = std::collections::HashSet::new();
     let (mut out, mut last) = (String::new(), None::<usize>);
     for (a, b) in spans {

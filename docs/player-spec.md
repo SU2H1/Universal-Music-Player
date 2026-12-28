@@ -4389,3 +4389,30 @@ The user: "Use full size for selecting profiles".
   profiles of another computer whose library is in use.
 - **Larger pictures**: they grow with the window; however many profiles there are, all of them fit without scrolling.
 - **Leaving it**: Esc or the X at the top right, and the profile in use goes on, as with the small window's X before.
+
+## 2.65 / Android 1.19: the genres albums have on Wikipedia (built on 2026-12-28)
+
+The user: "Hey is it possible to add genre data for albums from wiki?", then "So if Album has multipe genre, add them but no
+duplicates. Add some guardrail for that. Maybe only add genres that are on song map?" and "check for duplicates btw, add option
+for on or off".
+
+### Settled while building
+
+- **Added to every album's own genres**, not only where an album has none: that is what "add them but no duplicates" asks for.
+- **The guardrail is the Song Map**, as the user proposed: a genre of the article counts only when it is one of the map's 6,291
+  (or one the user added to it). Hyphens, spaces, accents and a "music" at the end do not matter, and of the words an article
+  shows and the article they link to the more exact one counts ("UK drill", which links to Drill). Genres the app placed on the
+  map by sound do not count, since they are not the map's.
+- **No duplicates, however written**: a song does not get a genre it has under another spelling, as a part of a genre kept whole
+  ("Hip-Hop/Rap") or as one the user counts as that genre on the map. R&B, contemporary R&B and rhythm and blues, which the map
+  has apart, count as one for this check, and so do hip hop and rap (`ONE_GENRE`); shown is the name the article shows. A genre the library has already is written as the library
+  writes it, so that Genres does not get a second card for it.
+- **The files are not changed.** The genres are kept apart (`Track::wiki_genre`), so turning the setting off takes them away again,
+  and Properties shows what the file says.
+- **Everywhere genres count**: the album's page, Genres, the Song Map, search, shuffle, For You, Moods, smart tabs, Your Stats
+  (also for songs played before), add-ons, and the library shared with paired computers and phones.
+- **Renaming and merging** a genre whose songs have it only from Wikipedia writes no file and asks nothing; the name is kept in
+  player.json (`genre_names`). Where files have it too, they are asked about as always and the others follow.
+- **On by default**, with one switch in Settings → Library. It needs the information from the internet, which has its own.
+- The English article first, then the Japanese one, whatever the app's language, because the map's names are English; the links
+  of a Japanese article are followed to the English articles' titles.
