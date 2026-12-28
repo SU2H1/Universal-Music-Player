@@ -4374,3 +4374,16 @@ them were made from AAC: "If they are, let's have app convert to original format
 - **Older results** cannot say whether a song was AAC, so a re-scan is offered, never forced.
 - **Turning it off**: "Songs made from AAC" → "Keep their format", in Settings → Fixing and in the Fix window.
 - **MP3** is not covered: its values are stored in another way. A song made from an MP3 stays marked as fake lossless.
+
+## 2.64: Who's Listening? over the whole window (built on 2026-12-28)
+
+The user: "Use full size for selecting profiles".
+
+### Settled while building
+
+- **What it means**: the page on which a profile is chosen, Who's Listening?, fills the app's window on the desktop, as it
+  has filled the screen of a phone since Android 1.2. The app's window itself keeps its size.
+- **Everywhere it is asked**: at the start, from Switch Profile… (Settings, the profile button, Profile Stats), and for the
+  profiles of another computer whose library is in use.
+- **Larger pictures**: they grow with the window; however many profiles there are, all of them fit without scrolling.
+- **Leaving it**: Esc or the X at the top right, and the profile in use goes on, as with the small window's X before.

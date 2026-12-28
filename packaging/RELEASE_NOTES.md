@@ -1,18 +1,10 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.63.0
+## What's new in 2.64.0
 
-### Songs made from AAC are found, and go back to AAC
+**Who's Listening? fills the whole window.** The question at the start, and **Switch Profile…**, showed the profiles in a small window in the middle. They now have the whole window to themselves, with pictures as large as it allows: they grow with the window, and up to twelve profiles are seen at once without scrolling. The question about the profiles of another computer, when you use its library, looks the same.
 
-A lossless file that was made from an AAC file is not lossless, but **Quality Check** could only tell when AAC's encoder had left a clear cut-off in the sound. Songs of one album were called fake and genuine side by side, although all of them came from AAC. It now looks for the steps to which AAC had rounded the sound, which are still in the samples, and finds them in every song of such an album.
-
-**Fix to real resolution** then turns such a song back into what it was: an AAC file (`.m4a`), about a fifth of the size. This is no new encoding. The values that AAC had stored are read back out of the samples and written into the new file, which is compared with the song before it takes its place. Tags, picture, lyrics, likes, playlists and plays stay with the song.
-
-- **Your songs have to be checked again once**, because older versions did not look for this: click **Re-scan them** in the status bar of **Quality Check**. Until then the **After fix** column says so.
-- What happens to the original is your choice under **Settings → Fixing**, as for every other fix. **Songs made from AAC → Keep their format** there leaves such songs lossless files.
-- This is for AAC at 44.1 and 48 kHz with one or two channels. It does not work for MP3, or for songs whose volume or sound was changed after AAC; Fix leaves those as they are and says why.
-
-How it works, and what it cannot do, is in the [README](https://github.com/SU2H1/Universal-Music-Player#songs-made-from-aac).
+A click on a profile uses it, as before. Esc or the X at the top right keeps the profile used last.
 
 ## Download
 

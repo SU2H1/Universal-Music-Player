@@ -5,6 +5,7 @@
 //! plays and theme, the first profile's untouched), back to the first, Who's Listening? at the
 //! next start (a tile chooses, Esc keeps the profile in use), turning profiles off (back to
 //! the first profile, the others kept), Delete… (its folder and plays go), and Japanese.
+//! 2.64: Who's Listening? fills the window, whatever its size and however many profiles.
 
 use egui::{pos2, vec2, Event, Key, PointerButton, Pos2, Rect};
 use realhires::musiclib::{self, Library, Track};
@@ -39,6 +40,11 @@ fn isolate(tmp: &std::path::Path) {
 }
 
 fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
+    run_in(ctx, p, vec2(W, H), events)
+}
+
+/// A frame of a window of `size`.
+fn run_in(ctx: &egui::Context, p: &mut Player, size: egui::Vec2, events: Vec<Event>) -> Texts {
     fn walk(shape: &egui::Shape, out: &mut Texts) {
         match shape {
             egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
@@ -46,7 +52,7 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
             _ => {}
         }
     }
-    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)), events, ..Default::default() };
     let output = ctx.run_ui(raw, |ui| p.ui(ui));
     let mut out = vec![];
     output.shapes.iter().for_each(|s| walk(&s.shape, &mut out));
@@ -253,5 +259,87 @@ fn profiles_224_own_likes_history_settings_and_whos_listening() {
     drop(p);
     std::env::remove_var(realhires::recap::RECAPS_ENV);
     realhires::profiles::set_active(FIRST);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// 2.64 (the user's ask of 2026-12-28, "Use full size for selecting profiles").
+#[test]
+fn whos_listening_fills_the_window_264() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let _first = FirstAgain;
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-profiles264-{}", std::process::id()));
+    isolate(&tmp);
+    let mut cfg = Settings::default();
+    cfg.analyse_moods = false;
+    settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    p.set_profiles_on(true);
+    p.add_profile("Mika").unwrap();
+    p.go(Page::Settings);
+    settle(&ctx, &mut p);
+
+    // it covers the page, and nothing of that can be clicked
+    p.profiles.picker = true;
+    let top = |ctx: &egui::Context, at: Pos2| ctx.layer_id_at(at).map(|l| l.order);
+    settle(&ctx, &mut p);
+    for at in [pos2(3.0, 3.0), pos2(W - 3.0, 3.0), pos2(3.0, H - 3.0), pos2(W - 3.0, H - 3.0), pos2(W / 2.0, H / 2.0)] {
+        assert_eq!(top(&ctx, at), Some(egui::Order::Middle), "covered at {at:?}");
+    }
+    let page = p.page.clone();
+    click(&ctx, &mut p, pos2(60.0, 200.0)); // (the sidebar is under it)
+    assert!(p.profiles.picker && p.page == page, "a click beside the pictures does nothing");
+
+    // Add Profile's name is asked over it, and Esc there leaves the page open
+    let add = p.profiles.tiles.iter().find(|(id, _)| id.is_empty()).map(|(_, r)| *r).expect("Add Profile");
+    click(&ctx, &mut p, add.center());
+    assert!(p.name_dialog.is_some());
+    click(&ctx, &mut p, pos2(60.0, H - 60.0));
+    let t = settle(&ctx, &mut p);
+    assert_eq!(ctx.layer_id_at(at(&t, "OK")).map(|l| l.id), Some(egui::Id::new("player-name-dialog")), "still over the page");
+    click(&ctx, &mut p, at(&t, "Cancel"));
+    assert!(p.name_dialog.is_none() && p.profiles.picker);
+
+    // every size of the window, two profiles and as many as there can be: all of it is seen
+    // without scrolling, in the middle, in rows that differ by one picture at most, and the
+    // pictures grow with the window
+    let mut widths = vec![];
+    for many in [false, true] {
+        while many && p.profiles.list.profiles.len() < realhires::profiles::MAX_PROFILES {
+            p.add_profile(&format!("Listener {}", p.profiles.list.profiles.len())).unwrap();
+        }
+        for size in [vec2(980.0, 620.0), vec2(1280.0, 840.0), vec2(2560.0, 1440.0)] {
+            for _ in 0..5 {
+                run_in(&ctx, &mut p, size, vec![]);
+            }
+            let t = run_in(&ctx, &mut p, size, vec![]);
+            let tiles: Vec<Rect> = p.profiles.tiles.iter().map(|(_, r)| *r).collect();
+            assert_eq!(tiles.len(), if many { 12 } else { 3 }, "the profiles and Add Profile while there is room");
+            let window = Rect::from_min_size(pos2(0.0, 0.0), size);
+            let title = all(&t, "Who's Listening?")[0];
+            let manage = all(&t, "Manage Profiles").into_iter().find(|r| r.top() > title.bottom()).expect("Manage Profiles");
+            assert!(tiles.iter().chain([&title, &manage]).all(|r| window.contains_rect(*r)), "{size:?}: {tiles:?} {manage:?}");
+            let block = tiles.iter().copied().fold(title.union(manage), Rect::union);
+            assert!((block.center() - window.center()).length() < 12.0, "{size:?}: in the middle: {block:?}");
+            let mut rows: Vec<(i32, Vec<Rect>)> = vec![];
+            for r in &tiles {
+                match rows.iter_mut().find(|(y, _)| *y == r.top() as i32) {
+                    Some((_, row)) => row.push(*r),
+                    None => rows.push((r.top() as i32, vec![*r])),
+                }
+            }
+            for (_, row) in &rows {
+                let row = row.iter().copied().reduce(Rect::union).unwrap();
+                assert!((row.center().x - window.center().x).abs() < 1.0, "{size:?}: a row in the middle: {row:?}");
+            }
+            let lens: Vec<usize> = rows.iter().map(|(_, r)| r.len()).collect();
+            assert!(lens.iter().max().unwrap() - lens.iter().min().unwrap() <= 1, "{lens:?}");
+            assert!(tiles[0].width() > 116.0, "larger than in the small window before: {:?}", tiles[0]);
+            widths.push(tiles[0].width());
+        }
+    }
+    assert!(widths[0] < widths[1] && widths[1] < widths[2] && widths[3] < widths[5], "{widths:?}");
+    drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }

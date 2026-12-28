@@ -329,7 +329,7 @@ fn a_computer_keeps_what_a_phone_changed_for_each_profile_258() {
 /// On a computer the question is a window; its X keeps the lists that are shown.
 #[test]
 fn a_computer_asks_too_whose_library_it_is_258() {
-    use crate::closebuttons::{close_with_x, run, run_until, settle};
+    use crate::closebuttons::{close_whos_listening, run, run_until, settle};
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
     let tmp = std::env::temp_dir().join(format!("rhr-connmoods258c-{}", std::process::id()));
@@ -352,7 +352,7 @@ fn a_computer_asks_too_whose_library_it_is_258() {
     settle(&ctx, &mut p);
     p.connect_library(&location);
     run_until(&ctx, &mut p, "the library", |p| p.connlib.is_connected());
-    close_with_x(&ctx, &mut p, "Who's Listening on Office PC?");
+    close_whos_listening(&ctx, &mut p, "Who's Listening on Office PC?");
     assert!(!p.connlib.picker);
     assert_eq!(p.state.remote_links[0].profile, FIRST, "the lists that are shown");
     // the bar above the pages: whose they are, and the way to choose again

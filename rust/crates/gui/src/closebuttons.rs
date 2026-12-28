@@ -170,6 +170,19 @@ pub(crate) fn close_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
     }
 }
 
+/// Who's Listening? (2.64: over the whole window, so without a title bar) asks `title` and has an
+/// X at the top right of the window, which closes it.
+pub(crate) fn close_whos_listening(ctx: &egui::Context, p: &mut Player, title: &str) {
+    let asked = |d: &Drawn| d.texts.iter().any(|(t, _)| t == title);
+    let d = settle(ctx, p);
+    assert!(asked(&d), "{title:?} is not asked: {:?}", d.texts.iter().map(|t| &t.0).collect::<Vec<_>>());
+    let x = p.profiles.picker_close.expect("the X");
+    assert!(x.right() <= W && W - x.right() < 30.0 && x.top() >= 0.0 && x.top() < 30.0, "at the top right: {x:?}");
+    assert!(d.lines.iter().filter(|l| x.contains(l[0]) && x.contains(l[1])).count() >= 2, "drawn as an X");
+    click(ctx, p, x.center());
+    assert!(!asked(&settle(ctx, p)), "the X closes {title:?}");
+}
+
 /// A question or message of the Quality check page (an egui `Modal`, which has no title
 /// bar): its heading `title` has the X at the right end of its row, and the X closes it.
 fn close_box_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
@@ -385,10 +398,11 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Yearly Recap");
     assert!(p.recap_win.is_none());
 
-    // ---- Who's Listening? (2.24, item 8): the X closes it, and the profile in use goes on
+    // ---- Who's Listening? (2.24, item 8; the whole window since 2.64, so without a title bar):
+    // the X at the top right closes it, and the profile in use goes on
     p.set_profiles_on(true);
     p.profiles.picker = true;
-    close_with_x(&ctx, &mut p, "Who's Listening?");
+    close_whos_listening(&ctx, &mut p, "Who's Listening?");
     assert!(!p.profiles.picker && p.profiles.switch_to.is_none());
     // 2.28: Profile Picture and Profile Stats
     let first = realhires::profiles::FIRST;
