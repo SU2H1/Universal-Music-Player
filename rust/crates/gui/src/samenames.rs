@@ -277,10 +277,11 @@ mod tests {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    use egui::PointerButton;
+    use egui::{pos2, vec2, Event, PointerButton};
     use realhires::{playerstate, settings::Settings};
 
     use super::*;
+    use crate::phonelibrary253 as phone;
     use crate::pins210::{click_with, isolate, last, order, run, settle, Drawn};
     use crate::player::ConfirmAction;
 
@@ -363,6 +364,23 @@ mod tests {
         assert!(p.lib.find_group(kind, name).is_some(), "no page of {name}");
         p.go(Page::Group(kind, name.into()));
         order(&settle(ctx, p), &ALBUMS)
+    }
+
+    /// The texts that a phone's window cuts short with "…".
+    fn cut_short(ctx: &egui::Context, p: &mut Player) -> Vec<String> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(t) if t.galley.elided => out.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let screen_rect = Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(phone::W, 915.0)));
+        let out = ctx.run_ui(egui::RawInput { screen_rect, ..Default::default() }, |ui| p.ui(ui));
+        let mut texts = vec![];
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
+        out.drop_without_applying_deltas();
+        texts
     }
 
     fn key(p: &Player, title: &str) -> String {
@@ -512,6 +530,30 @@ mod tests {
         p.same_name_given("Ysa", &tides, "Ysa (2)").unwrap();
         assert!(!p.state.is_album_hidden("Ysa", &tides) && !p.state.is_album_hidden("Ysa (2)", &tides));
         assert_eq!(page(&ctx, &mut p, "artists", "Ysa (2)"), ["Tides"]);
+
+        // ---- on a phone the album's menu opens on its card, and every word of the entry is seen
+        // (a phone's window begins on Home)
+        phone::settle(&ctx, &mut p);
+        p.go(Page::Group("artists", "Ysa".into()));
+        phone::settle(&ctx, &mut p);
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Default::default(),
+            source: egui::MouseWheelSource::Unknown,
+        };
+        phone::run(&ctx, &mut p, vec![Event::PointerMoved(pos2(200.0, 700.0)), wheel]);
+        let at = phone::at(&phone::settle(&ctx, &mut p), "Planet").center();
+        for pressed in [true, false] {
+            let button = Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Default::default() };
+            phone::run(&ctx, &mut p, vec![Event::PointerMoved(at), button]);
+        }
+        let t = phone::settle(&ctx, &mut p);
+        assert_eq!(cut_short(&ctx, &mut p), Vec::<String>::new());
+        phone::tap(&ctx, &mut p, phone::at(&t, "Different Artist, Same Name…").center());
+        phone::settle(&ctx, &mut p);
+        assert_eq!(p.name_dialog.take().expect("the question").text, "Ysa (2)");
 
         // ---- into an artist of another name: the tags of their own songs only
         p.retag_group("artists", &["Ysa (2)".into(), "Mira".into()], "Mira", true).unwrap();

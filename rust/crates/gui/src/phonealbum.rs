@@ -725,7 +725,8 @@ impl Player {
                     done = true;
                 }
             }
-            if sheet_row(ui, pal, Icon::Person, tr!("Different Artist with the Same Name…"), true, "sheet_other_artist") {
+            // (shorter than the desktop's entry, whose last word did not fit)
+            if sheet_row(ui, pal, Icon::Person, tr!("Different Artist, Same Name…"), true, "sheet_other_artist") {
                 self.ask_same_name(&artist, idx);
                 done = true;
             }
