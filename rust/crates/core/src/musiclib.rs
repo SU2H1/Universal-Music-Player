@@ -1493,8 +1493,9 @@ fn lead_key(name: &str) -> String {
 // naming Tyler, the Creator with another artist of the library split every separator of
 // the field, so "Tyler" and "the Creator" became two artists.
 
-/// Well-known artists whose names hold a separator of `MAYBE_SEPARATORS`, never split.
-pub const COMMON_ARTISTS: [&str; 34] = [
+/// Well-known artists whose names hold a separator of `MAYBE_SEPARATORS` (or, 2.65.3, the "/" of
+/// a composer field, `composer_pieces()`), never split.
+pub const COMMON_ARTISTS: [&str; 35] = [
     "Tyler, the Creator",
     "Earth, Wind & Fire",
     "Crosby, Stills, Nash & Young",
@@ -1529,6 +1530,7 @@ pub const COMMON_ARTISTS: [&str; 34] = [
     "Angus & Julia Stone",
     "Black Country, New Road",
     "Now, Now",
+    "AC/DC",
 ];
 
 /// An artist's name as names are compared: stripped, without case.
@@ -1583,14 +1585,71 @@ pub fn split_artists_with(
     let mut seen = std::collections::HashSet::new();
     // 2.28 (the user's report: "Clean Bandit feat. Kandaka Moore, Nikki Cislyn" was one
     // artist after "feat."): the featured artists are always cut at ", ", " & " and the rest
+    let composers = known.contains(COMPOSERS); // 2.65.3: "/" separates them
     for (piece, featured) in artist_pieces_featured(name) {
-        for n in split_piece(&piece, known, whole, featured) {
-            if seen.insert(casefold(&n)) {
-                out.push(n);
+        for piece in if composers { composer_pieces(&piece, known, whole) } else { vec![piece] } {
+            for n in split_piece(&piece, known, whole, featured) {
+                if seen.insert(casefold(&n)) {
+                    out.push(n);
+                }
             }
         }
     }
     out
+}
+
+/// 2.65.3: what `known_composers()` keeps beside the names, so that `split_artists()` cuts a
+/// field at its slashes too (`composer_pieces()`); it never equals a casefolded name.
+const COMPOSERS: &str = "\u{0}/";
+
+/// Where the parts of `chars` between its slashes ("/" or "／", with or without spaces) are; a
+/// slash in brackets separates nothing ("Ann Lind (ASCAP/BMI)").
+fn slash_spans(chars: &[char]) -> Vec<(usize, usize)> {
+    let (mut out, mut start, mut depth) = (vec![], 0, 0usize);
+    for (i, c) in chars.iter().enumerate() {
+        match c {
+            '(' | '[' | '（' | '［' => depth += 1,
+            ')' | ']' | '）' | '］' => depth = depth.saturating_sub(1),
+            '/' | '／' if depth == 0 => {
+                out.push((start, i));
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push((start, chars.len()));
+    out
+}
+
+/// 2.65.3 (the user's report of 2026-12-28, "Al Nichol/Howard Kaylan/Jim Pons/John Barbata/Mark
+/// Volman" was one composer): the composers of a piece of a composer field between its slashes,
+/// which separate people there whether or not one of them is known, unlike in an artist field
+/// ("AC/DC").  The piece stays whole when it is a name of `whole` or no list of names: a part
+/// has no letters ("1685/1750"), or, with no part a whole name (two words) or known, one is
+/// under three letters ("N/A") or an artist of the library is called that.
+fn composer_pieces(
+    piece: &str,
+    known: &std::collections::HashSet<String>,
+    whole: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    let chars: Vec<char> = piece.chars().collect();
+    let parts = slash_spans(&chars);
+    if parts.len() < 2 || whole.contains(&artist_key(piece)) {
+        return vec![piece.to_string()];
+    }
+    let text = |i: usize, j: usize| -> String { chars[parts[i].0..parts[j - 1].1].iter().collect() };
+    let mut runs = vec![]; // (a name of `whole` beside others stays together)
+    join_runs(0, parts.len(), &|i, j| whole.contains(&artist_key(&text(i, j))), &mut runs);
+    let names = clean_names(runs.iter().map(|&(i, j, _)| text(i, j)).collect());
+    let letters = |n: &String| n.chars().filter(|c| c.is_alphabetic()).count();
+    let short = |n: &String| n.is_ascii() && letters(n) < 3;
+    let sure = names.iter().any(|n| n.split_whitespace().count() > 1 || known.contains(&casefold(n)));
+    let list = sure || !(names.iter().any(short) || known.contains(&lead_key(piece)));
+    if names.len() > 1 && list && names.iter().all(|n| letters(n) > 0) {
+        names
+    } else {
+        vec![piece.to_string()]
+    }
 }
 
 /// 2.65.2: whether a piece of a composer field is certainly a list of people ("Isaac Hayes, David
@@ -1743,20 +1802,24 @@ pub fn album_artists(tracks: &[Track]) -> Vec<Group> {
 /// the composers' own `known_artists()`, so that "X、Y" is split when X wrote or sang a
 /// song alone).  2.65.2: and everyone of a field that is certainly a list (`lists_people()`), or
 /// that is split for one of its names: who has a page has it for the songs of every field.
+/// 2.65.3: and everyone between slashes (`composer_pieces()`).
 pub fn known_composers(tracks: &[Track]) -> std::collections::HashSet<String> {
     let mut known = known_artists(tracks);
+    known.insert(COMPOSERS.to_string());
+    let never_split = whole_artist_names();
     let mut whole: Vec<String> = vec![]; // the pieces of several parts not split so far
     let mut seen = std::collections::HashSet::new();
     for t in tracks {
         if t.composer.is_empty() || !seen.insert(t.composer.as_str()) {
             continue;
         }
-        for piece in artist_pieces(&t.composer) {
+        let pieces = artist_pieces(&t.composer);
+        for piece in pieces.iter().flat_map(|p| composer_pieces(p, &known, &never_split)).collect::<Vec<_>>() {
             let chars: Vec<char> = piece.chars().collect();
             let parts = split_spans(&chars, &MAYBE_SEPARATORS);
             if lists_people(&piece) {
                 known.extend(clean_names(parts.iter().map(|&(a, b)| chars[a..b].iter().collect()).collect()).iter().map(|n| casefold(n)));
-            } else if parts.len() > 1 {
+            } else if parts.len() > 1 || slash_spans(&chars).len() > 1 {
                 whole.push(piece.clone());
             }
             known.insert(casefold(&piece));
@@ -2689,7 +2752,6 @@ mod tests {
             "Earth, Wind & Fire",
             "Crosby, Stills, Nash & Young",
             "Burt Bacharach & Hal David",
-            "Lennon/McCartney",
             "神様、僕は気づいてしまった",
         ] {
             assert_eq!(names(&[one]), [format!("{one} 1")]);
@@ -2698,6 +2760,44 @@ mod tests {
         let t = Track { composer: "Isaac Hayes, David Porter".into(), ..Default::default() };
         let known = known_composers(std::slice::from_ref(&t));
         assert_eq!(renamed_artists(&t.composer, &["David Porter".to_string()], "D. Porter", &known), "Isaac Hayes, D. Porter");
+    }
+
+    /// 2.65.3 (the user's report of 2026-12-28): composers written with slashes between them,
+    /// without spaces, each have a page.
+    #[test]
+    fn slashes_separate_composers() {
+        let songs = |fields: &[(&str, &str)]| -> Vec<Track> {
+            let song = |(i, (a, c)): (usize, &(&str, &str))| Track { path: format!("/m/s{i}.flac"), artist: a.to_string(), composer: c.to_string(), ..Default::default() };
+            fields.iter().enumerate().map(song).collect()
+        };
+        let names = |fields: &[(&str, &str)]| -> Vec<String> {
+            composers(&songs(fields)).into_iter().map(|g| format!("{} {}", g.name, g.tracks.len())).collect()
+        };
+        let one = |c: &str| names(&[("The Turtles", c)]);
+        let turtles = "Al Nichol/Howard Kaylan/Jim Pons/John Barbata/Mark Volman";
+        assert_eq!(one(turtles), ["Al Nichol 1", "Howard Kaylan 1", "Jim Pons 1", "John Barbata 1", "Mark Volman 1"]);
+        assert_eq!(names(&[("The Turtles", turtles), ("The Turtles", "Howard Kaylan")])[1], "Howard Kaylan 2");
+        assert_eq!(one("Lennon/McCartney"), ["Lennon 1", "McCartney 1"]);
+        assert_eq!(one("Lennon / McCartney"), ["Lennon 1", "McCartney 1"]);
+        assert_eq!(one("椎名林檎／伊澤一葉"), ["伊澤一葉 1", "椎名林檎 1"]);
+        // a name turned around, a list and a name that is never split between the slashes
+        assert_eq!(one("Bach, Johann Sebastian/Stokowski, Leopold"), ["Bach, Johann Sebastian 1", "Stokowski, Leopold 1"]);
+        assert_eq!(one("Isaac Hayes, David Porter/Booker T. Jones"), ["Booker T. Jones 1", "David Porter 1", "Isaac Hayes 1"]);
+        assert_eq!(one("AC/DC/Ann Lind"), ["AC/DC 1", "Ann Lind 1"]);
+        // short names once one of them is known
+        assert_eq!(one("Ai/Ado"), ["Ai/Ado 1"]);
+        assert_eq!(names(&[("X", "Ai/Ado"), ("X", "Ado")]), ["Ado 2", "Ai 1"]);
+        for whole in ["AC/DC", "N/A", "Ann Lind (ASCAP/BMI)", "Ann Lind 1685/1750"] {
+            assert_eq!(one(whole), [format!("{whole} 1")]);
+        }
+        assert_eq!(names(&[("Love/Hate", "Love/Hate")]), ["Love/Hate 1"], "an artist of the library");
+        // an artist field is not cut at them
+        let lib = songs(&[("AC/DC", turtles), ("Ann Lind/Bo Penner", turtles)]);
+        assert_eq!(artists(&lib).into_iter().map(|g| g.name).collect::<Vec<_>>(), ["AC/DC", "Ann Lind/Bo Penner"]);
+        // renaming one of them changes that name only
+        let known = known_composers(&lib);
+        let renamed = renamed_artists(turtles, &["Jim Pons".to_string()], "James Pons", &known);
+        assert_eq!(renamed, "Al Nichol/Howard Kaylan/James Pons/John Barbata/Mark Volman");
     }
 
     /// 2.6 (1ad, 1ae): names with a comma, & or / that are one artist stay whole.

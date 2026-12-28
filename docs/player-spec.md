@@ -4422,3 +4422,7 @@ for on or off".
 - **2.65.2: each composer of a list on their own**, also when none of them stands alone in another song. The user had asked for
   it in 2.9.1 (常田大希、中村佳穂); it was built now because such lists were looked up as one person. Who may be one person
   stays whole.
+- **2.65.3: a slash separates composers** (the user: "Bug where composer's are not divided up like artists", with "Al
+  Nichol/Howard Kaylan/Jim Pons/John Barbata/Mark Volman"). Nobody's name has a slash, so everyone between slashes is a composer
+  of their own, known or not ("Lennon/McCartney" too), unless it is a name that is never split (AC/DC is one now), an artist of
+  the library is called that, or it is no list of names ("N/A"). Artist fields stay as they were.
