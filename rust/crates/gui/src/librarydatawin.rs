@@ -211,7 +211,7 @@ fn write_job(job: &WriteJob) -> Vec<Msg> {
     let mut out = vec![];
     let computer = job.local.lock().unwrap().computer.clone();
     let lib = Library::open(None).ok();
-    let results = ResultStore::open(None, 0.0).ok();
+    let results = ResultStore::open_to_look_up(None).ok();
     let plays = match (&job.state, &lib) {
         (Some(_), Some(l)) => l.plays(0.0, None),
         _ => vec![],
@@ -309,7 +309,7 @@ fn check_job(job: CheckJob, tx: &Sender<Msg>) {
     let _ = realhires::moods::MoodStore::open(None);
     let _ = realhires::replaygain::LoudnessStore::open(None);
     let lib = Library::open(None).ok();
-    let results = ResultStore::open(None, 0.0).ok();
+    let results = ResultStore::open_to_look_up(None).ok();
     let mut plays: Option<Vec<realhires::stats::Play>> = None;
     for root in &job.roots {
         if !Path::new(root).is_dir() {
@@ -887,7 +887,7 @@ impl Player {
         let ctx = self.ctx.clone();
         let spawned = std::thread::Builder::new().name("export-my-data".into()).spawn(move || {
             let lib = Library::open(None).ok();
-            let results = ResultStore::open(None, 0.0).ok();
+            let results = ResultStore::open_to_look_up(None).ok();
             let plays = lib.as_ref().map(|l| l.plays(0.0, None)).unwrap_or_default();
             let src = ld::Source { state: &state, plays: &plays };
             let mut info = |p: &str| song_info(p, &fps, results.as_ref(), true);
@@ -938,7 +938,7 @@ impl Player {
         let spawned = std::thread::Builder::new().name("import-my-data".into()).spawn(move || {
             let res = ld::read_export(&path).map(|export| {
                 let lib = Library::open(None).ok();
-                let results = ResultStore::open(None, 0.0).ok();
+                let results = ResultStore::open_to_look_up(None).ok();
                 let plays = lib.as_ref().map(|l| l.plays(0.0, None)).unwrap_or_default();
                 let mut fp = |p: &str| song_info(p, &fps, results.as_ref(), true).map(|(_, f)| f).filter(|f| !f.is_empty());
                 let mut plan = Plan::default();
