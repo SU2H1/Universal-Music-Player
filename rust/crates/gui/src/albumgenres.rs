@@ -105,7 +105,7 @@ impl Player {
             return;
         }
         // (an update that runs gives them itself; a drag goes by the lists as they are)
-        if self.connlib.is_connected() || self.library_updating() || self.ctx.input(|i| i.pointer.any_down()) {
+        if self.connlib.is_connected() || self.reading_library() || self.ctx.input(|i| i.pointer.any_down()) {
             return;
         }
         if !turned && !self.album_shown_is_new() {
