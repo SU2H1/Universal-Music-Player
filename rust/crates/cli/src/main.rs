@@ -702,6 +702,11 @@ fn run_fixes(
         }
         println!("  {} {}\n       {}", if out.ok { "OK  " } else { "FAIL" }, out.plan.source, out.message);
     }
+    // 2.63: likes and playlists follow a song whose file has another name now (.flac to .m4a)
+    let renamed = realhires::embed::renamed();
+    if !renamed.is_empty() {
+        realhires::profiles::songs_renamed(&renamed, None);
+    }
     println!("Fix: {} fixed, {failed} failed.", plans.len() - failed);
     if failed > 0 {
         1

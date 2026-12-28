@@ -114,6 +114,11 @@ impl LinkCtl {
         self.node.as_ref().filter(|_| !key.is_empty())?.way(key)
     }
 
+    #[cfg(test)]
+    pub fn is_connected(&self, key: &str) -> bool {
+        self.node.as_ref().is_some_and(|n| n.is_connected(key))
+    }
+
     /// The app is closed: nobody is let in any more.
     pub fn close(&self) {
         if let Some(n) = &self.node {

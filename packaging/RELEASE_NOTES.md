@@ -1,17 +1,51 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.60.0
+## What's new in 2.63.0
 
-### Your phone as the remote for Karaoke
+### Songs made from AAC are found, and go back to AAC
 
-Every phone and computer that is paired with this player can now work the Karaoke add-on here. It needs Karaoke 1.9.0 (**Settings → Add-ons → Browse add-ons…**), and Android 1.16.0 on the phone.
+A lossless file that was made from an AAC file is not lossless, but **Quality Check** could only tell when AAC's encoder had left a clear cut-off in the sound. Songs of one album were called fake and genuine side by side, although all of them came from AAC. It now looks for the steps to which AAC had rounded the sound, which are still in the samples, and finds them in every song of such an album.
 
-- **While a song is sung**: change the key, skip an instrumental part, turn the original singer on, off or down, pause, jump in the song, finish and see the score.
-- **The next songs**: look for a song in your library and sing it now, or reserve it. The list of reservations shows the songs in their order, on the phone and on this computer, and the next one begins by itself.
+**Fix to real resolution** then turns such a song back into what it was: an AAC file (`.m4a`), about a fifth of the size. This is no new encoding. The values that AAC had stored are read back out of the samples and written into the new file, which is compared with the song before it takes its place. Tags, picture, lyrics, likes, playlists and plays stay with the song.
 
-In the phone's app it is on the Library page while this computer's library is in use, and in the **⋯** menu beside this computer on the **Network** page. A phone without the app opens the address shown under **Settings → Network** in its browser and finds a tab for Karaoke there. **Let paired computers control this player** has to be on, on the same page.
+- **Your songs have to be checked again once**, because older versions did not look for this: click **Re-scan them** in the status bar of **Quality Check**. Until then the **After fix** column says so.
+- What happens to the original is your choice under **Settings → Fixing**, as for every other fix. **Songs made from AAC → Keep their format** there leaves such songs lossless files.
+- This is for AAC at 44.1 and 48 kHz with one or two channels. It does not work for MP3, or for songs whose volume or sound was changed after AAC; Fix leaves those as they are and says why.
 
-Other add-ons can have a remote of this kind too: see "A remote" in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md).
+How it works, and what it cannot do, is in the [README](https://github.com/SU2H1/Universal-Music-Player#songs-made-from-aac).
+
+### Photos or album covers for artists
+
+The cards of the **Artists** and **Album Artists** pages now show the artist's photo from Wikipedia. Where no photo is found, they show album covers as before. You choose which:
+
+- **For the whole page**: the **Pictures** button next to **Sort** switches between **Wikipedia Photos** and **Album Covers**.
+- **For one artist**: **Picture** in the artist's menu (right-click the card, or **…** on the artist's page) has **Wikipedia Photo**, **Album Covers** and, once you chose one with **Choose Photo…**, **Your Photo**.
+
+The photos are looked up in the background after each library update, one at a time, so in a large library it takes a while until all of them are there. **Settings → Library → Artist and album information from the internet** turns the lookup off.
+
+### Composers like artists
+
+The **Composers** page has the same pictures, the same two choices and the same **Sort** as Artists. A composer's page now opens with the photo, **Play**, **Shuffle** and a short description from Wikipedia, then the albums with the composer's songs, and those songs as a list under them.
+
+To find a composer who is not an artist in your library, the app also sends the title of one or two of the composer's songs to MusicBrainz.
+
+### Two artists with the same name
+
+When two artists share a name, their albums were on one page: Doja Cat's "Planet Her" on the page of Eve, the Japanese singer, because the American rapper Eve is a guest on it. Now each of them can have a page, and you do not have to edit any tags.
+
+- **Tell them apart:** open the artist's page, right-click the album that is not theirs and choose **Different Artist with the Same Name…**. The app asks what it should call the other artist ("Eve (2)" is filled in), and the album moves to that artist's own page. If you had hidden the album, **Show 1 hidden album** under the page's counts brings it into view first.
+- **They are two artists everywhere:** on Artists, Album Artists and Composers, in the search, Your Stats, shuffle and For You, each with their own photo and description.
+- **Your files stay as they are:** only the app uses the new name, and your songs and albums go on showing the name in their tags.
+- **Changed your mind?** **Same Artist as “Eve”** in the album's menu takes it back. **Rename artist…** changes what the app calls the other one, and choosing both artists and **Merge…** makes them one again.
+
+To find the photo and description of the other artist, the app may also send the title and the album of one or two of their songs to MusicBrainz, together with the artist's name in the tags.
+
+### Fixed
+
+- **Windows:** the window no longer stops for some seconds while the first music video opens, and there is no white flash before YouTube's player.
+- The hint in an add-on's text field can be read in light themes.
+- In a narrow window, **Sort** no longer covers the text under the page's title while cards are selected.
+- Add-ons that ask for a song's lyrics get those of another computer's songs too, for example Karaoke.
 
 ## Download
 

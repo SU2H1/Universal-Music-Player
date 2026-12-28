@@ -703,6 +703,31 @@ impl Drop for Released {
     }
 }
 
+static RENAMED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Fix has put the song `old` under the name `new` (2.63: an AAC file in the place of a FLAC).
+/// Said before the player takes the song up again, which knows it by its old name.
+pub fn note_renamed(old: &str, new: &str) {
+    RENAMED.lock().unwrap_or_else(|e| e.into_inner()).push((old.to_string(), new.to_string()));
+}
+
+/// The songs that Fix has given another name since the app started, as (old, new).
+pub fn renamed() -> Vec<(String, String)> {
+    let renamed = RENAMED.lock().unwrap_or_else(|e| e.into_inner());
+    renamed.iter().filter(|(old, new)| !Path::new(old).exists() && Path::new(new).exists()).cloned().collect()
+}
+
+/// The file to play for `path`: itself, or where Fix has put it if it is gone.
+pub fn where_now(path: &str) -> String {
+    let there = |p: &str| Path::new(p).exists();
+    if there(path) {
+        return path.to_string();
+    }
+    let renamed = RENAMED.lock().unwrap_or_else(|e| e.into_inner());
+    let now = renamed.iter().rev().find(|(old, new)| old == path && there(new));
+    now.map_or(path, |(_, new)| new).to_string()
+}
+
 /// Tests: while `check(path)` is true, replacing, renaming or removing `path` through
 /// `retrying()` fails as it fails on Windows while another program has the file open.
 pub fn add_in_use_check(check: std::sync::Arc<InUseCheck>) -> u64 {

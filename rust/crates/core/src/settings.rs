@@ -343,13 +343,13 @@ settings! {
     // 2.32: the user asked for artist photos and album descriptions from MusicBrainz and Wikipedia;
     // 2.33: looked up in the background after each library update (the user's ask)
     online_info: bool = true, "Library", "Artist and album information from the internet",
-        s("Show a photo and a short description of the artist on artist pages and a short description of the \
-           album on album pages, from Wikipedia and Wikimedia Commons, found through MusicBrainz. After each \
-           library update, the albums and artists not looked up yet are looked up in the background, one request \
-           at a time (a page you open comes first), so that their pages are ready. Only the artist's and the \
-           album's names are sent, and what is found is kept, so each is looked up once. Off: artist pages show \
-           the cover of the artist's latest album (or the photo you chose), and neither page shows a \
-           description."), Bool, None, None, NUMS;
+        s("Show the photos of artists and composers, a short description of them on their pages and a short \
+           description of the album on album pages, from Wikipedia and Wikimedia Commons, found through \
+           MusicBrainz. After each library update, the albums, artists and composers not looked up yet are looked \
+           up in the background, one request at a time (a page you open comes first), so that their pages are \
+           ready. Only the names of the artist, the composer and the album are sent, and for a composer the titles \
+           of up to two songs; what is found is kept, so each is looked up once. Off: artists and composers show \
+           album covers (or the photo you chose), and no page shows a description."), Bool, None, None, NUMS;
     musicbrainz_server: String = s("https://musicbrainz.org"), "Library", "MusicBrainz server",
         s("Address of the MusicBrainz server the song information comes from. Change it only for a mirror of your \
            own."), Str, None, None, NUMS;
@@ -608,6 +608,12 @@ settings! {
            when the file was upsampled from 44.1/48 kHz or made from a lossy file. 'Always 16-bit' converts \
            everything to 16-bit."), Choice, None, None,
         &["As detected", "16-bit for CD-sourced files", "Always 16-bit"];
+    fix_aac: String = s("Turn them back into AAC"), "Fixing", "Songs made from AAC",
+        s("A lossless file that was made from AAC still holds the exact values that AAC had stored. 'Turn them back into \
+           AAC' reads them back and writes the song as an AAC file (.m4a), its original format, without encoding it a \
+           second time: it sounds the same, takes much less space and no longer looks lossless. 'Keep their format' \
+           treats them as songs made from MP3, which stay lossless files."), Choice, None, None,
+        &["Turn them back into AAC", "Keep their format"];
     fix_suffix: String = s(" [{bits}-{rate}]"), "Fixing", "File name suffix",
         s("Added to the file name of fixed copies; {bits} and {rate} are replaced, e.g. 'Song [16-44.1].flac'. Only \
            used for copies; a replaced file keeps its name."), Str, None, None, NUMS;

@@ -18,7 +18,7 @@ use crate::player::{quality_label, Page, Player};
 const BACKUPS: &str = "Real-Hi-Res backups";
 
 /// The test's own files (results, settings, library, player state, themes…) in `tmp`.
-fn isolate(tmp: &Path) {
+pub(crate) fn isolate(tmp: &Path) {
     let _ = std::fs::remove_dir_all(tmp);
     std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
     std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
@@ -64,7 +64,7 @@ fn frame(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String
     texts
 }
 
-fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+pub(crate) fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
     let t0 = Instant::now();
     while !done(p) {
         assert!(t0.elapsed() < Duration::from_secs(120), "timed out waiting for {what}: {}", p.scanner.status);
@@ -88,14 +88,14 @@ fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
     frame(ctx, p, vec![button(false)]);
 }
 
-fn label(p: &Player, path: &str) -> String {
+pub(crate) fn label(p: &Player, path: &str) -> String {
     quality_label(p.lib.track(path).expect("the song"))
 }
 
 /// The library was read and the check at the start has ended, with what it does afterwards.
 /// `can_refresh()`: no scan, listing, look-up or fix runs.  A saved result can arrive while the
 /// folder is still being listed, before the scan has begun.
-fn checked(p: &Player, songs: usize) -> bool {
+pub(crate) fn checked(p: &Player, songs: usize) -> bool {
     !p.library_updating()
         && !p.check_after_update
         && p.scanner.can_refresh()
@@ -104,7 +104,7 @@ fn checked(p: &Player, songs: usize) -> bool {
         && !p.scanner.autofix.ended
 }
 
-fn settings(music: &Path) -> Settings {
+pub(crate) fn settings(music: &Path) -> Settings {
     let mut cfg = Settings::default();
     cfg.library_folders = vec![music.to_string_lossy().into_owned()];
     cfg.scan_library_on_start = true;
@@ -113,7 +113,7 @@ fn settings(music: &Path) -> Settings {
     cfg
 }
 
-fn start(cfg: &Settings) -> (egui::Context, Player) {
+pub(crate) fn start(cfg: &Settings) -> (egui::Context, Player) {
     realhires::settings::save(cfg, None).unwrap();
     let ctx = egui::Context::default();
     let p = Player::new(&ctx, cfg.clone(), vec![]);

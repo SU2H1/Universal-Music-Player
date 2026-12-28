@@ -88,7 +88,7 @@ impl Player {
                 if !card.intersects(row) {
                     continue;
                 }
-                let tex = if f.round { self.artist_icon(&f.name, &f.albums) } else { f.album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a])) };
+                let tex = if f.round { self.artist_icon("artists", &f.name, &f.albums) } else { f.album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a])) };
                 let radius = if f.round { (JACKET / 2.0) as u8 } else { 8 };
                 crate::player::cover(&painter, r, tex.as_ref(), &f.name, radius);
                 let g = crate::pages::elided(ui, &f.name, look::title(13.5), pal.text, JACKET);

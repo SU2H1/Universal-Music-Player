@@ -1,10 +1,10 @@
 //! 2.35 (the user's ask of 2026-12-14: "next to select button, add a feature where albums,
 //! artist order can be arranged like by amount of songs, year, alphabet etc"): a **Sort**
-//! button beside Select in the title row of the Albums and Artists pages (every theme and
+//! button beside Select in the title row of the Albums and Artists (2.61: and Composers) pages (every theme and
 //! layout draws those pages with `select_head()`, the Mainstream layout's Library chips and
 //! the Skin Head layout's tabs included).  Its menu chooses the order, as
 //! `playerstate::CARD_ORDERS` lists them: Albums by title (the order before 2.35), artist,
-//! year, number of songs, date added (the newest song) or times played; Artists by name
+//! year, number of songs, date added (the newest song) or times played; Artists and Composers by name
 //! (the order before), number of songs, number of albums or times played; and Ascending or
 //! Descending.  Choosing an order starts it the natural way round (A to Z, newest, most
 //! first).  Each page keeps its order in player.json ("card_order"); pinned cards stay on
@@ -78,7 +78,7 @@ fn sorted_by<T: Ord>(values: Vec<Option<T>>, desc: bool) -> Vec<usize> {
 }
 
 impl Player {
-    /// The order chosen for a card page ("albums", "artists"): (order, descending); the
+    /// The order chosen for a card page ("albums", "artists", "composers"): (order, descending); the
     /// page's first order, ascending, when none was chosen.
     pub fn card_order(&self, page: &str) -> (&'static str, bool) {
         let Some((_, orders)) = CARD_ORDERS.iter().find(|(p, _)| *p == page) else { return ("name", false) };
@@ -161,14 +161,15 @@ impl Player {
     }
 
     /// A grouping page's cards (indices into `lib.groups(kind)`) in their order, the pinned
-    /// first: on Artists the order chosen (2.35), on the others their own order.
+    /// first: on Artists (2.35) and Composers (2.61) the order chosen, on the others their own
+    /// order.  The songs without a composer are last in any order.
     pub fn groups_in_order(&mut self, kind: &'static str) -> Arc<Vec<usize>> {
         let n = self.lib.groups(kind).len();
         let pin = crate::pins::pin_kind(kind);
-        if kind != "artists" {
+        if !CARD_ORDERS.iter().any(|(p, _)| *p == kind) {
             return self.pinned_order(&format!("groups:{kind}"), pin, n, |p, i| p.lib.groups(kind)[i].name.clone());
         }
-        let (by, desc) = self.card_order("artists");
+        let (by, desc) = self.card_order(kind);
         let plays = by == "plays";
         let key: CardKey = (
             self.lib.gen,
@@ -177,12 +178,12 @@ impl Player {
             format!("{by}:{desc}"),
             if plays { realhires::profiles::plays_profile() } else { String::new() },
         );
-        if let Some((k, v)) = self.card_memo.get("artists") {
+        if let Some((k, v)) = self.card_memo.get(kind) {
             if *k == key {
                 return v.clone();
             }
         }
-        let order: Vec<usize> = match by {
+        let mut order: Vec<usize> = match by {
             "songs" => sorted_by(self.lib.groups(kind).iter().map(|g| Some(g.tracks.len())).collect(), desc),
             "albums" => {
                 let per = self.lib.group_albums.get(kind);
@@ -199,12 +200,13 @@ impl Player {
             _ if desc => (0..n).rev().collect(),
             _ => (0..n).collect(),
         };
+        order.sort_by_key(|i| crate::player::is_folder_group(kind, &self.lib.groups(kind)[*i].name)); // (stable)
         let v = Arc::new(self.state.pinned_first(pin, &order, |i| self.lib.groups(kind)[*i].name.clone()));
-        self.card_memo.insert("artists".into(), (key, v.clone()));
+        self.card_memo.insert(kind.into(), (key, v.clone()));
         v
     }
 
-    /// The Sort button of a card page's title row ("albums", "artists"; nothing for other
+    /// The Sort button of a card page's title row ("albums", "artists", "composers"; nothing for other
     /// pages): "Sort: Year" with an arrow showing the direction, and its menu of orders and
     /// Ascending / Descending.
     pub fn card_sort_button(&mut self, ui: &mut Ui, pal: &Palette, page: &str) {

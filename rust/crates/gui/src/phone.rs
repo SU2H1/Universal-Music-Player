@@ -721,6 +721,14 @@ pub fn clear_button(ui: &mut Ui, field: &egui::Response, text: &mut String) -> b
 /// The widest a phone held sideways is (points; the largest phones are about 930 across).
 pub const PHONE_SIDEWAYS: f32 = 960.0;
 
+/// Where a phone's list of songs stands (`phone_song_rows_under()`): scrolling by itself, under a
+/// head that scrolls away with it, or in a page that scrolls as a whole.
+pub(crate) enum Rows<'a> {
+    Scrolling,
+    Under(&'a dyn Fn(&mut Player, &mut Ui)),
+    InPage,
+}
+
 impl Player {
     /// The whole window in the phone layout (`Player::ui()` calls it instead of the theme's panels).
     pub(crate) fn phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
@@ -1338,11 +1346,17 @@ impl Player {
         folders: &[(String, String, usize)],
         played: Option<&HashMap<String, f64>>,
     ) {
-        self.phone_song_rows_under(ui, pal, list, name, folders, played, None);
+        self.phone_song_rows_under(ui, pal, list, name, folders, played, Rows::Scrolling);
     }
 
-    /// `phone_song_rows()` with `head` drawn over the first row, scrolling with the list (the Skin
-    /// Head layout's Recents).
+    /// Android 1.18.0: `phone_song_rows()` as a part of a page that scrolls as a whole (a
+    /// composer's page, under the albums).
+    pub(crate) fn phone_song_rows_in_page(&mut self, ui: &mut Ui, pal: &Palette, list: &[String], name: &str) {
+        self.phone_song_rows_under(ui, pal, list, name, &[], None, Rows::InPage);
+    }
+
+    /// `phone_song_rows()` where `place` says: with a head drawn over the first row, scrolling
+    /// with the list (the Skin Head layout's Recents), or inside a page.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn phone_song_rows_under(
         &mut self,
@@ -1352,7 +1366,7 @@ impl Player {
         name: &str,
         folders: &[(String, String, usize)],
         played: Option<&HashMap<String, f64>>,
-        head: Option<&dyn Fn(&mut Self, &mut Ui)>,
+        place: Rows,
     ) {
         if self.phone_choosing() {
             self.choosing_bar(ui, pal, list);
@@ -1433,27 +1447,31 @@ impl Player {
                 }
             }
         };
-        match head {
-            None => {
+        // the rows of a list that scrolls with what is over it: only those on the screen are drawn
+        let mut in_page = |me: &mut Self, ui: &mut Ui| {
+            let step = rh + ui.spacing().item_spacing.y;
+            let top = ui.cursor().top();
+            let clip = ui.clip_rect();
+            let at = |y: f32| ((y - top) / step).max(0.0) as usize;
+            let (first, last) = (at(clip.top()).min(rows), (at(clip.bottom()) + 1).min(rows));
+            let (rect, _) = ui.allocate_exact_size(vec2(w, (rows as f32 * step - ui.spacing().item_spacing.y).max(0.0)), Sense::hover());
+            let shown = Rect::from_min_max(pos2(rect.left(), rect.top() + first as f32 * step), rect.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(shown).id_salt("rows"), |ui| {
+                ui.skip_ahead_auto_ids(first); // (a row keeps its id while the list scrolls)
+                draw(me, ui, first..last);
+            });
+        };
+        match place {
+            Rows::Scrolling => {
                 area.show_rows(ui, rh, rows, |ui, range| draw(self, ui, range));
             }
-            Some(head) => {
-                // the head scrolls away with the rows, of which only those on the screen are drawn
+            Rows::Under(head) => {
                 area.show(ui, |ui| {
                     head(self, ui);
-                    let step = rh + ui.spacing().item_spacing.y;
-                    let top = ui.cursor().top();
-                    let clip = ui.clip_rect();
-                    let at = |y: f32| ((y - top) / step).max(0.0) as usize;
-                    let (first, last) = (at(clip.top()).min(rows), (at(clip.bottom()) + 1).min(rows));
-                    let (rect, _) = ui.allocate_exact_size(vec2(w, (rows as f32 * step - ui.spacing().item_spacing.y).max(0.0)), Sense::hover());
-                    let shown = Rect::from_min_max(pos2(rect.left(), rect.top() + first as f32 * step), rect.max);
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(shown).id_salt("rows"), |ui| {
-                        ui.skip_ahead_auto_ids(first); // (a row keeps its id while the list scrolls)
-                        draw(self, ui, first..last);
-                    });
+                    in_page(self, ui);
                 });
             }
+            Rows::InPage => in_page(self, ui),
         }
         if let Some(p) = open {
             self.open_folder_row(p);

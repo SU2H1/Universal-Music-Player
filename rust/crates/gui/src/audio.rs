@@ -541,6 +541,7 @@ fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::Fi
         if shared.buf.lock().unwrap().gen != r.gen {
             return; // something else was played meanwhile
         }
+        r.path = realhires::embed::where_now(&r.path); // 2.63: Fix may have made a .m4a of it
         let probed = song_of_file(&r.path); // read again: the write may have changed it (Fix)
         if probed.rate > 0 {
             r.song = probed;
@@ -1146,7 +1147,6 @@ enum Opening<'a> {
 impl<'a> Source<'a> {
     /// Run FFmpeg for the song of `seg` from `start` seconds, dropping the first `skip` frames.
     fn open(shared: &'a Shared, path: &str, stages: &Stages, gen: u64, start: f64, skip: usize) -> Opening<'a> {
-        let args = decode_args_for(path, start, stages);
         let key = file_key(path);
         let alive = || shared.buf.lock().unwrap().gen == gen;
         // 2.5: listed in `Files` while it runs; while a write has asked the engine to let go of the
@@ -1162,8 +1162,11 @@ impl<'a> Source<'a> {
         if !alive() {
             return Opening::Cancelled;
         }
+        // 2.63: Fix may have given it another name meanwhile (a .flac turned back into AAC)
+        let path = &realhires::embed::where_now(path);
+        let key = file_key(path);
         let spawned = command(tool("ffmpeg"))
-            .args(&args)
+            .args(decode_args_for(path, start, stages))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -2652,6 +2655,8 @@ impl Engine {
             r.load(token, path, self.remote_track.take(), start, paused);
             return token;
         }
+        // 2.63: a song that Fix gave another name while it played goes on from the new file
+        let path = &realhires::embed::where_now(path);
         let song = if song.rate == 0 || song.channels == 0 {
             let probed = song_of_file(path);
             if probed.rate > 0 {

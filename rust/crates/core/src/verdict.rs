@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use crate::aacsource::{self, AacSource, Places};
 use crate::analysis::{
     analyze_spectrum, compact_spectrum, converter_noise_floor, detection_params, imap_get, BitDepthAccumulator, Grid,
     GridAccumulator, IntMap, Plot, SpectrumAccumulator, SpectrumStats, GRID_FULL, SMEAR_HZ, SPECTRO_MAX_COLUMNS,
@@ -72,9 +73,12 @@ impl std::fmt::Display for Verdict {
 /// verdict, flag, estimated resolution or measurement for the same file and
 /// settings.
 ///   1: Real-Hi-Res 1.7.0 to 1.11.0 (and the Rust port of 1.11.0)
-pub const DETECTOR_VERSION: i64 = 1;
+///   2: 2.63.0, songs made from AAC are found by AAC's own frames and steps (`aacsource`)
+pub const DETECTOR_VERSION: i64 = 2;
 
 pub const FLAG_LOSSY_SOURCE: &str = "lossy-source";
+/// Made from AAC for certain (beside `FLAG_LOSSY_SOURCE`): AAC's steps are in its samples.
+pub const FLAG_AAC_SOURCE: &str = "aac-source";
 pub const FLAG_UPSAMPLED: &str = "upsampled";
 pub const FLAG_PADDED: &str = "padded-bits";
 pub const FLAG_PARTIAL_BITS: &str = "partial-bits";
@@ -168,6 +172,8 @@ pub struct FileResult {
     pub grid_bits: Option<u32>,
     pub grid_gain_db: Option<f64>,
     pub bit_usage: IntMap,
+    /// 2.63: AAC's frames found in the samples
+    pub aac: Option<AacSource>,
     pub analysed_seconds: f64,
     pub elapsed: f64,
     /// full spectrum, for SVG plots; never saved
@@ -210,6 +216,7 @@ impl FileResult {
             grid_bits: None,
             grid_gain_db: None,
             bit_usage: vec![],
+            aac: None,
             analysed_seconds: 0.0,
             elapsed: 0.0,
             spectrum: None,
@@ -237,6 +244,9 @@ impl FileResult {
         }
         if self.is_float && bits > 24 {
             bits = 24; // float carries ~24 bits of mantissa
+        }
+        if self.aac.is_some() {
+            return format!("AAC/{}", fmt_rate_u(self.sample_rate));
         }
         if let Some(l) = self.lossy_cutoff_hz.filter(|l| *l != 0.0) {
             return format!("lossy~{}k", f(l / 1000.0, 0));
@@ -333,6 +343,13 @@ impl FileResult {
                 "bit_usage",
                 Value::Object(self.bit_usage.iter().map(|(k, v)| (k.to_string(), Value::Float(*v))).collect()),
             )
+            .put(
+                "aac",
+                self.aac.map_or(Value::Null, |a| {
+                    let share = Value::Float(pyfmt::round_to(a.share, 4));
+                    Obj::new().put("offset", a.offset as i64).put("share", share).put("top", a.top as i64).build()
+                }),
+            )
             .put("analysed_seconds", fl(self.analysed_seconds))
             .put("elapsed", fl(self.elapsed))
             .build()
@@ -392,6 +409,10 @@ impl FileResult {
         r.grid_bits = unum("grid_bits");
         r.grid_gain_db = fnum("grid_gain_db");
         r.bit_usage = imap("bit_usage");
+        r.aac = v.get("aac").and_then(|a| {
+            let n = |k: &str| a.get(k).and_then(Value::as_i64).filter(|n| (0..=1024).contains(n)).map(|n| n as usize);
+            Some(AacSource { offset: n("offset")?, share: a.get("share")?.as_f64()?, top: n("top")? })
+        });
         r.analysed_seconds = fnum("analysed_seconds").unwrap_or(0.0);
         r.elapsed = fnum("elapsed").unwrap_or(0.0);
         Some(update_wording(r))
@@ -428,6 +449,7 @@ fn judge(
     res: &mut FileResult,
     cfg: Option<&Settings>,
     grid: Option<Grid>,
+    aac: Option<AacSource>,
 ) {
     let c = detection_params(cfg);
     let mut fake: Vec<String> = vec![];
@@ -456,13 +478,29 @@ fn judge(
     res.deep_cliffs_db = spec.deep_cliffs_db.clone();
     res.converter_floor_db = Some(spec.ultra_floor_db - spec.quantization_floor_db);
     res.true_rate = Some(spec.upsampled_from.unwrap_or(info.sample_rate));
+    res.aac = aac;
 
     let bw_k = spec.bandwidth_hz / 1000.0;
     let rate = info.sample_rate;
 
     // ---- lossy source ("fake FLAC") --------------------------------------
-    if spec.lossy_cutoff {
+    let lossy = spec.lossy_cutoff || aac.is_some();
+    if lossy {
         res.flags.push(FLAG_LOSSY_SOURCE.into());
+    }
+    if let Some(a) = aac {
+        res.flags.push(FLAG_AAC_SOURCE.into());
+        fake.push(format!(
+            "In {} of its frequency bands the values sit exactly on the steps that AAC rounds them to, in AAC's frames \
+             of 1,024 samples (the first starts at sample {}). Only audio that was AAC has such steps, so this {} file was made \
+             from an AAC file and is not truly lossless.",
+            pct(a.share, 0),
+            a.offset,
+            info.codec.to_uppercase()
+        ));
+        short.push("Made from an AAC file: AAC's rounding steps are in the samples".into());
+    }
+    if spec.lossy_cutoff {
         fake.push(format!(
             "Brick-wall low-pass at {} kHz ({} dB drop within ~1 kHz, never recovers): typical of an MP3/AAC/Vorbis \
              encoder, so this {} file was made from a lossy file and is not truly lossless.",
@@ -470,10 +508,12 @@ fn judge(
             f(spec.lossy_drop_db, 0),
             info.codec.to_uppercase()
         ));
-        short.push(format!(
-            "Made from a lossy file (MP3/AAC-style cut-off at {} kHz)",
-            f(spec.lossy_cutoff_hz / 1000.0, 1)
-        ));
+        if aac.is_none() {
+            short.push(format!(
+                "Made from a lossy file (MP3/AAC-style cut-off at {} kHz)",
+                f(spec.lossy_cutoff_hz / 1000.0, 1)
+            ));
+        }
     }
 
     // ---- bit depth -------------------------------------------------------
@@ -580,10 +620,10 @@ fn judge(
             msg += &format!(" Still hi-res, but not the advertised {} kHz.", fmt_rate_u(rate));
         }
         fake.push(msg);
-        if !spec.lossy_cutoff {
+        if !lossy {
             short.push(format!("Upsampled from {src} kHz: nothing above {} kHz", g(uf as f64 / 2000.0)));
         }
-    } else if rate > 48000 && !spec.lossy_cutoff {
+    } else if rate > 48000 && !lossy {
         let above_q = spec.ultra_floor_db - spec.quantization_floor_db;
         if spec.bandwidth_hz < c.ultrasonic {
             if converter_noise_floor(spec, cfg) {
@@ -645,7 +685,7 @@ fn judge(
     }
 
     // ---- verdict -----------------------------------------------------------
-    if spec.lossy_cutoff {
+    if lossy {
         res.verdict = Verdict::FakeLossless;
         res.reasons = fake.into_iter().chain(suspect).collect();
         if info.claims_hires() {
@@ -742,8 +782,15 @@ fn analyze_into(
         && (info.claimed_bits.filter(|b| *b != 0).unwrap_or(16) > 16 || info.is_float))
         .then(|| GridAccumulator::new(info.channels));
     let mut reader = PcmReader::open(path, info.channels, (1usize << 16).max(4 * spec_acc.nfft), max_seconds)?;
+    // where AAC's frames are looked for (a stream without a length: in its first four minutes)
+    let seconds = info.duration.unwrap_or(240.0).min(max_seconds.unwrap_or(f64::INFINITY));
+    let mut places = (!info.is_lossy && aacsource::can_tell(info.sample_rate, info.channels))
+        .then(|| Places::new(info.channels, (seconds * info.sample_rate as f64) as u64));
     let mut samples: u64 = 0;
     while let Some(block) = reader.next_block()? {
+        if let Some(p) = places.as_mut() {
+            p.update(&block);
+        }
         bit_acc.update(&block);
         if let Some(gacc) = grid_acc.as_mut() {
             gacc.update(&block);
@@ -784,7 +831,9 @@ fn analyze_into(
         res.bandwidth_hz = Some(spec.bandwidth_hz);
         res.effective_bits = bit_acc.effective_bits(c.bit_threshold);
     } else {
-        judge(&info, &spec, &bit_acc, res, settings, grid);
+        let bits = eff_bits.unwrap_or(16);
+        let aac = places.and_then(|p| aacsource::find(&p.done(), aacsource::rounding_noise(bits)));
+        judge(&info, &spec, &bit_acc, res, settings, grid, aac);
     }
     if keep_spectrum {
         res.spectrum = Some(Box::new(spec));

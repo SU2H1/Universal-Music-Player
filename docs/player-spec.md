@@ -4317,3 +4317,60 @@ is an add-on that says it is made for a phone too.
   for playing, its lyrics are asked of that computer.
 - **Older apps**: one before 1.17 would install Karaoke and have no way to open it. The list of add-ons therefore names the app's
   version in the key of the phone's file, which older apps do not know, so they say that the add-on is not made for them.
+
+## 2.63 and Android 1.18: pictures of artists and composers, and the composers' pages (built on 2026-12-27)
+
+The user's asks of 2026-12-27: "For images for artist's in artist tab's page, you should be able to pick whether jacket image or wiki image", "default should be wiki image, no wiki image fall back is jacket image" and "Composer page should also be like artist page".
+
+### Settled while building
+
+- The ask can mean one choice for the page or one per artist, so there are both. The page's choice is the button **Pictures** beside Sort on Artists, Album Artists and Composers (Artists and Album Artists share theirs, since they are mostly the same people; Composers has its own); an artist's own choice is **Picture** in its menu, and it holds wherever the artist is shown (cards, the page, the search, a phone's lists), by name in any case.
+- The photo is the default everywhere, also in the Skin Head layout, whose round artists had covers before. Where there is no photo, or while one is looked up on the internet, a card shows what it showed before: the mosaic, or one cover in a round picture. Only the moment in which the library's own store is asked shows a placeholder, so that a page whose photos are known does not flash covers first.
+- "Your Photo" (Choose Photo…, 2.32) stays first unless another picture is chosen for that artist; choosing one keeps the file, so it can be chosen again. Use the Automatic Photo deletes the file and forgets the artist's own choice. A choice that equals the page's is kept as none, so the artist follows the page later.
+- `player.json` has `card_pictures` (page → "cover"; per profile) and `own_pictures` (name → "photo" or "cover"; shared by the profiles, as the chosen photos are), written only once something was chosen.
+- A composer with the name of an artist (album artist) of the library is that artist: the same photo, description and choice, and nothing is asked twice. Another is looked for by a song: MusicBrainz's works with that title whose composer, writer, lyricist or arranger has the name, else the only artist of that name. Two songs at most are tried, those without brackets or " - " first, because a work has the plain title.
+- A composer's page has the artist page's head and album cards and, unlike an artist's, the list of songs under them: an album often holds songs of several composers, and the page was that list before. The page scrolls as a whole under its head. The songs without a composer keep their folder and plain list.
+- Composers has Sort as Artists has; the folder stays last in every order.
+
+## 2.63: two artists with the same name (built on 2026-12-27)
+
+The user asked (2026-12-27), with a picture of the page of Eve, the Japanese singer, on which Doja Cat's "Planet Her (Deluxe)"
+stood because the American rapper Eve is a guest on it: "Same name but different artist, how to fix?", and answered "Yes
+please" to a proper "different artist with the same name" option that needs no tags edited.
+
+### Settled while building
+
+- **By hand, by album.** Nothing is guessed. The entry is where the wrong album is seen: in its menu on the artist's page. All
+  of an album's songs that name the artist go with it; an album with songs of both artists of one name is very rare, and
+  one entry for a whole album is less work than one for each song.
+- **The other one gets a name of the app's own** ("Eve (2)" is filled in), because two cards that both say "Eve" could not be
+  told apart, on the page, in the search or in Your Stats. Songs and albums go on showing the name in their tags.
+- **They are two artists everywhere**, not only on the page (hiding an album, 2.42, changed the page alone): history,
+  stats, shuffle, mixes, the photo and the description. What was played before counts for the right one too.
+- **No tag is written** by telling them apart, by taking an album back, by renaming the other one or by making them one again.
+  Renaming the first one, or merging into an artist of another name, writes tags as always, in their own songs only.
+- **Photo and description**: the other one is looked up through their own albums and, since the album is often someone else's,
+  through the recording of one of their songs, whose credit says which artist of that name it is. The name alone is never
+  asked for, since it finds the better known one. When nothing is found, the page shows the latest album's cover.
+- For every profile, as the hidden albums. Another computer's library that is in use here is grouped with this computer's own
+  list; the list is not copied to a phone or another computer.
+
+## 2.63: songs made from AAC, found and turned back into AAC (built on 2026-12-27)
+
+The user, about an album of which 8 songs were called fake lossless and 5 lossless: "How is it possible that some songs in album
+are lossless while other's aren't.", "Same album, official vender but some are fake while some are real.", and, told that all of
+them were made from AAC: "If they are, let's have app convert to original format".
+
+### Settled while building
+
+- **What counts as made from AAC** is AAC's own steps in the samples, not only a cut-off in the spectrum. Songs whose cut-off was
+  found before keep their verdict; the new test only adds songs and says more about them ("AAC/44.1").
+- **Original format** means AAC with the values AAC had stored, not a new encoding, which would lose more of the sound. A song
+  where fewer than 90 % of them can be read back stays as it is, and is told so.
+- **The file changes its name** from .flac to .m4a, in the same folder. What the app knows of the song goes along, and so does a
+  song that is playing.
+- **The original** is kept, moved or deleted as the settings under Fixing say for every other fix, and the question before
+  deleting says that a small part of the samples differs inaudibly.
+- **Older results** cannot say whether a song was AAC, so a re-scan is offered, never forced.
+- **Turning it off**: "Songs made from AAC" → "Keep their format", in Settings → Fixing and in the Fix window.
+- **MP3** is not covered: its values are stored in another way. A song made from an MP3 stays marked as fake lossless.

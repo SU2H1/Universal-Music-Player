@@ -775,6 +775,8 @@ pub struct FixWindow {
     folder: String,
     format: String,
     bits: String,
+    /// what is done with songs made from AAC (2.63)
+    aac: String,
     verify: bool,
     plans: Vec<FixPlan>,
     rows: Vec<FixRow>,
@@ -816,6 +818,7 @@ impl FixWindow {
             folder: cfg.fix_folder.clone(),
             format: cfg.fix_format.clone(),
             bits: cfg.fix_bits.clone(),
+            aac: cfg.fix_aac.clone(),
             verify: cfg.fix_verify,
             plans: vec![],
             rows: vec![],
@@ -850,6 +853,7 @@ impl FixWindow {
         c.fix_backup_folder = self.backup_dir.clone();
         c.fix_format = self.format.clone();
         c.fix_bits = self.bits.clone();
+        c.fix_aac = self.aac.clone();
         c.fix_verify = self.verify;
         c
     }
@@ -1011,12 +1015,19 @@ impl FixWindow {
             return;
         }
         if self.output.starts_with("Replace") && self.backup.starts_with("Delete") {
+            let mut text = tr!(
+                "Replace {n} file(s) and delete the originals?\n\nThere will be no backup. The converted files contain everything the originals really had, but the originals cannot be restored.",
+                n = self.plans.len()
+            );
+            if self.plans.iter().any(|p| p.aac.is_some()) {
+                text = format!(
+                    "{text}\n\n{}",
+                    tr!("A song turned back into AAC sounds the same, but a small part of its samples differ by an inaudible amount (each file is compared with its original first).")
+                );
+            }
             app.confirm = Some(Confirm {
                 title: tr!("Delete originals?").into(),
-                text: tr!(
-                    "Replace {n} file(s) and delete the originals?\n\nThere will be no backup. The converted files contain everything the originals really had, but the originals cannot be restored.",
-                    n = self.plans.len()
-                ),
+                text,
                 action: ConfirmAction::FixDeleteOriginals,
             });
             return;
@@ -1035,6 +1046,7 @@ impl FixWindow {
         app.cfg.fix_backup_folder = cfg.fix_backup_folder.clone();
         app.cfg.fix_format = cfg.fix_format.clone();
         app.cfg.fix_bits = cfg.fix_bits.clone();
+        app.cfg.fix_aac = cfg.fix_aac.clone();
         app.cfg.fix_verify = cfg.fix_verify;
         app.save_settings();
         self.running = true;
@@ -1081,13 +1093,14 @@ impl FixWindow {
             self.folder.clone(),
             self.format.clone(),
             self.bits.clone(),
+            self.aac.clone(),
         );
         egui::Window::new(tr!("Fix to real resolution")).id(egui::Id::unique("fix-window")).collapsible(false).default_width(900.0).resizable(true).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).phone_page(ctx, &mut open, tr!("Fix to real resolution")).show(ctx, |ui| {
             let pal = pal(ui);
             ui.label(window_heading(&self.head, &pal));
             ui.add_space(2.0);
             ui.add(egui::Label::new(secondary(
-                tr!("Each file is rewritten at the sample rate and bit depth it really contains, so its properties show the actual values (e.g. a fake 24/96 upsampled from a CD becomes a genuine 16/44.1 file). It keeps its name, tags and cover art, nothing audible is lost and it gets smaller. (Only editing the numbers in the file would make it play at the wrong speed, so the audio itself is converted.)"),
+                tr!("Each file is rewritten at the sample rate and bit depth it really contains, so its properties show the actual values (e.g. a fake 24/96 upsampled from a CD becomes a genuine 16/44.1 file). It keeps its name, tags and cover art, nothing audible is lost and it gets smaller. A song that was made from AAC becomes an AAC file again. (Only editing the numbers in the file would make it play at the wrong speed, so the audio itself is converted.)"),
                 &pal,
             )).wrap());
             ui.add_space(8.0);
@@ -1172,6 +1185,7 @@ impl FixWindow {
                         ui.end_row();
                         combo(ui, tr!("Output format:"), "fix_format", &mut self.format);
                         combo(ui, tr!("Target bit depth:"), "fix_bits", &mut self.bits);
+                        combo(ui, tr!("Songs made from AAC:"), "fix_aac", &mut self.aac);
                         ui.label("");
                         ui.checkbox(&mut self.verify, tr!("Re-check each fixed file"));
                         ui.end_row();
@@ -1212,6 +1226,7 @@ impl FixWindow {
             self.folder.clone(),
             self.format.clone(),
             self.bits.clone(),
+            self.aac.clone(),
         );
         if before != after {
             let base = app.cfg.clone();

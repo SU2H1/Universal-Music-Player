@@ -6,6 +6,9 @@
 //! values would change the playback speed).  By default it is replaced in
 //! place, keeping name, tags and cover art, and the original is moved to a
 //! "Real-Hi-Res backups" folder next to it.
+//!
+//! 2.63.0: a lossless file made from AAC goes back to AAC (`aacfile`), without
+//! being encoded again.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -15,6 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
+use crate::aacfile;
+use crate::aacsource::{self, AacSource};
 use crate::analysis::{detection_params, imap_get};
 use crate::embed;
 use crate::json::{self, Value};
@@ -90,6 +95,8 @@ pub struct FixPlan {
     pub context_before: Option<Vec<i32>>,
     /// start of the next track
     pub context_after: Option<Vec<i32>>,
+    /// 2.63: turned back into the AAC it was made from
+    pub aac: Option<AacSource>,
 }
 
 #[derive(Clone, Debug)]
@@ -101,7 +108,8 @@ pub struct FixOutcome {
     pub new_result: Option<FileResult>,
     pub bytes_before: u64,
     pub bytes_after: u64,
-    /// "exact", "gapless" or "" (plain conversion)
+    /// "exact", "gapless", "aac" (turned back into AAC; not `ok`: it cannot be) or "" (plain
+    /// conversion)
     pub how: String,
 }
 
@@ -222,48 +230,9 @@ fn left_by_bit_depth(r: &FileResult, bits: u32) -> bool {
     r.verdict == Verdict::FakeLossless && bits > 16
 }
 
-/// A plan, or the reason the file cannot or need not be fixed.
-pub fn plan_fix(r: &FileResult, cfg: &Settings) -> Result<FixPlan, String> {
-    if !FIXABLE_VERDICTS.contains(&r.verdict) {
-        return Err("Only fake hi-res / fake lossless files need fixing.".into());
-    }
-    let Some((rate, bits, mut notes)) = target_resolution(r, cfg) else {
-        return Err("The real resolution could not be determined.".into());
-    };
-    let cur_bits = if r.is_float { 32 } else { r.claimed_bits.filter(|b| *b != 0).unwrap_or(16) };
-    if rate == r.sample_rate && bits >= cur_bits {
-        if left_by_bit_depth(r, bits) {
-            return Err(format!(
-                "Left at {}, because Target bit depth (Settings → Fixing) is 'As detected' and all its {bits} bits \
-                 are used. With '16-bit for CD-sourced files' it becomes {}. It stays marked fake lossless either \
-                 way, because the damage of the lossy source cannot be repaired.",
-                fmt(bits, rate),
-                fmt(16, rate)
-            ));
-        }
-        if r.verdict == Verdict::FakeLossless {
-            return Err(format!(
-                "Already {}, the resolution it really has: there is nothing to convert, and the damage of the lossy \
-                 source cannot be repaired.",
-                fmt(bits, rate)
-            ));
-        }
-        if let Some(kept) = notes.iter().find(|n| n.starts_with("Kept")) {
-            return Err(format!("{kept} All its {bits} bits are used, so nothing would change."));
-        }
-        return Err(format!("Already at its real resolution ({}).", fmt(bits, rate)));
-    }
-    let ext = extension(&file_name(&r.path)).to_lowercase();
-    let force_flac = cfg.fix_format == "FLAC";
-    let format = if force_flac { FLAC } else { same_format(&ext).unwrap_or(FLAC) };
-    let (out_ext, c16, c24, f16, f24) = format;
-    let (codec, sfmt) = if bits == 16 { (c16, f16) } else { (c24, f24) };
-    if !force_flac && same_format(&ext).is_none() {
-        notes.push(format!(
-            "{} cannot be written by FFmpeg; saving as FLAC.",
-            if ext.is_empty() { "This format" } else { &ext }
-        ));
-    }
+/// Where a fixed file goes by the settings, and what becomes of the original: (path, whether it
+/// takes the original's place, how the original is kept, the folder it is kept in).
+fn destination(r: &FileResult, cfg: &Settings, out_ext: &str, bits: u32, rate: u32) -> (String, bool, Backup, Option<String>) {
     let folder = parent(&r.path);
     let (stem, _) = split_ext(&file_name(&r.path));
     let replace = cfg.fix_output.starts_with("Replace");
@@ -299,6 +268,100 @@ pub fn plan_fix(r: &FileResult, cfg: &Settings) -> Result<FixPlan, String> {
         };
         output = unique(&join(&out_dir, &format!("{stem}{suffix}{out_ext}")));
     }
+    (output, replace, backup, backup_dir)
+}
+
+/// What was found of the AAC a file was made from, when the settings have it turned back into AAC.
+fn back_to_aac(r: &FileResult, cfg: &Settings) -> Option<AacSource> {
+    r.aac.filter(|_| r.verdict == Verdict::FakeLossless && cfg.fix_aac.starts_with("Turn"))
+}
+
+/// A fake lossless file that an older version checked, which did not look for AAC in it yet.
+fn may_be_aac(r: &FileResult, cfg: &Settings) -> bool {
+    r.verdict == Verdict::FakeLossless
+        && r.aac.is_none()
+        && r.saved.as_ref().is_some_and(|s| s.detector < 2)
+        && cfg.fix_aac.starts_with("Turn")
+        && aacsource::can_tell(r.sample_rate, r.channels)
+}
+
+/// A plan, or the reason the file cannot or need not be fixed.
+pub fn plan_fix(r: &FileResult, cfg: &Settings) -> Result<FixPlan, String> {
+    if !FIXABLE_VERDICTS.contains(&r.verdict) {
+        return Err("Only fake hi-res / fake lossless files need fixing.".into());
+    }
+    if let Some(aac) = back_to_aac(r, cfg) {
+        let bits = r.effective_bits.unwrap_or(16);
+        let (output, replace_original, backup, backup_dir) = destination(r, cfg, ".m4a", bits, r.sample_rate);
+        return Ok(FixPlan {
+            source: r.path.clone(),
+            target_rate: r.sample_rate,
+            target_bits: bits,
+            resample: false,
+            output,
+            codec: "aac".into(),
+            sample_fmt: None,
+            replace_original,
+            description: format!("{} → {}", r.claimed(), r.estimated()),
+            backup,
+            backup_dir,
+            notes: vec!["Made from AAC: it becomes an AAC file (.m4a) again. The values that AAC had stored are read \
+                         back out of the samples, so it is not encoded a second time. This takes longer than other fixes."
+                .into()],
+            dither: false,
+            channels: r.channels,
+            source_rate: r.sample_rate,
+            exact_ratio: 0,
+            frames: None,
+            offset: 0,
+            context_before: None,
+            context_after: None,
+            aac: Some(aac),
+        });
+    }
+    let Some((rate, bits, mut notes)) = target_resolution(r, cfg) else {
+        return Err("The real resolution could not be determined.".into());
+    };
+    let cur_bits = if r.is_float { 32 } else { r.claimed_bits.filter(|b| *b != 0).unwrap_or(16) };
+    if rate == r.sample_rate && bits >= cur_bits {
+        if left_by_bit_depth(r, bits) {
+            return Err(format!(
+                "Left at {}, because Target bit depth (Settings → Fixing) is 'As detected' and all its {bits} bits \
+                 are used. With '16-bit for CD-sourced files' it becomes {}. It stays marked fake lossless either \
+                 way, because the damage of the lossy source cannot be repaired.",
+                fmt(bits, rate),
+                fmt(16, rate)
+            ));
+        }
+        if may_be_aac(r, cfg) {
+            return Err("Checked by an older version, which could not tell yet whether it was made from AAC. Re-scan it \
+                        (right-click → Re-scan): if it was, it can be turned back into AAC."
+                .into());
+        }
+        if r.verdict == Verdict::FakeLossless {
+            return Err(format!(
+                "Already {}, the resolution it really has: there is nothing to convert, and the damage of the lossy \
+                 source cannot be repaired.",
+                fmt(bits, rate)
+            ));
+        }
+        if let Some(kept) = notes.iter().find(|n| n.starts_with("Kept")) {
+            return Err(format!("{kept} All its {bits} bits are used, so nothing would change."));
+        }
+        return Err(format!("Already at its real resolution ({}).", fmt(bits, rate)));
+    }
+    let ext = extension(&file_name(&r.path)).to_lowercase();
+    let force_flac = cfg.fix_format == "FLAC";
+    let format = if force_flac { FLAC } else { same_format(&ext).unwrap_or(FLAC) };
+    let (out_ext, c16, c24, f16, f24) = format;
+    let (codec, sfmt) = if bits == 16 { (c16, f16) } else { (c24, f24) };
+    if !force_flac && same_format(&ext).is_none() {
+        notes.push(format!(
+            "{} cannot be written by FFmpeg; saving as FLAC.",
+            if ext.is_empty() { "This format" } else { &ext }
+        ));
+    }
+    let (output, replace, backup, backup_dir) = destination(r, cfg, out_ext, bits, rate);
     // A 16-bit master scaled by a gain sits on a grid that is not the 16-bit one,
     // so rounding it back to 16 bits needs dither; an unscaled one rounds back exactly.
     let dither = bits == 16
@@ -337,10 +400,11 @@ pub fn plan_fix(r: &FileResult, cfg: &Settings) -> Result<FixPlan, String> {
         offset: 0,
         context_before: None,
         context_after: None,
+        aac: None,
     })
 }
 
-pub const SKIP_GROUPS: [(&str, &str); 6] = [
+pub const SKIP_GROUPS: [(&str, &str); 7] = [
     (
         "lossy",
         "made from MP3/AAC but already at CD resolution: nothing to convert, and the lossy damage cannot be repaired",
@@ -350,6 +414,7 @@ pub const SKIP_GROUPS: [(&str, &str); 6] = [
         "made from MP3/AAC and left at 24-bit, because Target bit depth is 'As detected' (with '16-bit for CD-sourced \
          files' they become 16-bit)",
     ),
+    ("rescan", "checked by an older version (re-scan them: those made from AAC can be turned back into AAC)"),
     (
         "uncertain",
         "upsampled, but the source rate is too uncertain to cut without risking real content, and all bits are used",
@@ -368,7 +433,11 @@ pub fn skip_group(r: &FileResult, why: &str) -> &'static str {
         return "unknown";
     }
     if r.verdict == Verdict::FakeLossless {
-        return if why.starts_with("Left at") { "bits" } else { "lossy" };
+        return match why {
+            w if w.starts_with("Left at") => "bits",
+            w if w.starts_with("Checked by an older version") => "rescan",
+            _ => "lossy",
+        };
     }
     if why.starts_with("Kept") {
         "uncertain"
@@ -398,13 +467,16 @@ pub fn skip_summary(skipped: &[(FileResult, String)]) -> String {
     format!("{} file(s) are not changed: {}.", skipped.len(), parts.join("; "))
 }
 
-/// What Fix does with a fake file, without touching the disk: ("unknown" |
-/// "same" | "bits" (the same, only because of the Target bit depth setting) |
-/// "convert", "bits/rate" target, the "Kept ..." note or ""), the
-/// same decision plan_fix() makes; None for other verdicts.
+/// What Fix does with a fake file, without touching the disk: ("unknown" | "same" | "bits" (the
+/// same, only because of the Target bit depth setting) | "rescan" (the same, but an older version
+/// checked it) | "aac" (turned back into AAC) | "convert", "bits/rate" target, the "Kept ..." note
+/// or ""), the same decision plan_fix() makes; None for other verdicts.
 fn prospect(r: &FileResult, cfg: &Settings) -> Option<(&'static str, String, String)> {
     if !FIXABLE_VERDICTS.contains(&r.verdict) {
         return None;
+    }
+    if back_to_aac(r, cfg).is_some() {
+        return Some(("aac", r.estimated(), String::new()));
     }
     let Some((rate, bits, notes)) = target_resolution(r, cfg) else {
         return Some(("unknown", String::new(), String::new()));
@@ -414,6 +486,7 @@ fn prospect(r: &FileResult, cfg: &Settings) -> Option<(&'static str, String, Str
     let same = rate == r.sample_rate && bits >= cur_bits;
     let kind = match same {
         true if left_by_bit_depth(r, bits) => "bits",
+        true if may_be_aac(r, cfg) => "rescan",
         true => "same",
         false => "convert",
     };
@@ -431,6 +504,8 @@ pub fn fix_outlook(r: &FileResult, cfg: &Settings) -> String {
     }
     if r.verdict == Verdict::FakeLossless {
         return match kind {
+            "aac" => "Back to AAC, its original format".into(),
+            "rescan" => "Re-scan it to see whether it can be fixed".into(),
             "same" => "Stays fake: MP3/AAC source".into(),
             "bits" => format!("Stays fake, left at {target} by the settings"),
             _ => format!("{target}, stays fake: MP3/AAC source"),
@@ -469,6 +544,14 @@ pub fn fix_advice(r: &FileResult, cfg: &Settings) -> Option<String> {
         "unknown" => {
             "Fix to real resolution leaves it unchanged, because its real resolution could not be determined.".into()
         }
+        "aac" => "Fix to real resolution turns it back into AAC (.m4a), its original format: the values that AAC had \
+                  stored are read back out of the samples, so it is not encoded a second time. It then says honestly \
+                  that it is AAC and takes much less space."
+            .into(),
+        "rescan" => "It was checked by an older version, which could not tell yet whether it was made from AAC. \
+                     Re-scan it (right-click → Re-scan): if it was, Fix to real resolution can turn it back into AAC, \
+                     its original format."
+            .into(),
         "bits" => format!(
             "Fix to real resolution leaves it at {target}, because Target bit depth (Settings → Fixing) is 'As \
              detected' and all its bits are used; with '16-bit for CD-sourced files' it becomes {}. It stays marked \
@@ -532,6 +615,7 @@ pub fn done_summary(
     let ok: Vec<&FixOutcome> = outcomes.iter().filter(|o| o.ok).collect();
     let bad: Vec<&FixOutcome> = outcomes.iter().filter(|o| !o.ok).collect();
     let copies = !ok.is_empty() && !ok.iter().any(|o| o.plan.replace_original);
+    let aac = ok.iter().filter(|o| o.how == "aac").count();
     let head = if ok.is_empty() {
         if bad.is_empty() { "Nothing was fixed" } else { "No file could be fixed" }.to_string()
     } else if copies {
@@ -540,6 +624,8 @@ pub fn done_summary(
         } else {
             format!("Saved corrected copies of {} of {}", ok.len(), files(outcomes.len()))
         }
+    } else if aac == outcomes.len() {
+        format!("Turned {} back into AAC", files(ok.len()))
     } else if bad.is_empty() {
         format!("Fixed {} to their real resolution", files(ok.len()))
     } else {
@@ -567,6 +653,13 @@ pub fn done_summary(
         }
         let exact = ok.iter().filter(|o| o.how == "exact").count();
         let gapless = ok.iter().filter(|o| o.how == "gapless").count();
+        if aac > 0 {
+            lines.push(format!(
+                "{} {} turned back into AAC, the original format, without being encoded a second time.",
+                files(aac),
+                were(aac)
+            ));
+        }
         if exact > 0 {
             lines.push(format!(
                 "{} {} restored bit-exactly from the untouched 16-bit master, without resampling.",
@@ -964,21 +1057,40 @@ fn resample_with_context(plan: &FixPlan, output: &str) -> Result<bool, crate::pr
     Ok(done && size_of(output) > 0)
 }
 
-/// (ok, error, how): how is "exact", "gapless" or "" for a plain conversion.
-fn convert(plan: &FixPlan, output: &str) -> (bool, String, &'static str) {
+/// Writes the fixed audio to `output`: (how it was done, a sentence on it), or why it failed.  How
+/// is "aac", "exact", "gapless" or "" for a plain conversion.
+fn convert(plan: &FixPlan, output: &str) -> Result<(&'static str, String), String> {
+    if let Some(aac) = plan.aac {
+        let song = aacfile::Song {
+            path: &plan.source,
+            rate: plan.source_rate,
+            channels: plan.channels,
+            bits: plan.target_bits,
+            aac,
+        };
+        return aacfile::restore(&song, output).map(|done| ("aac", done.sentence())).inspect_err(|e| {
+            crate::applog::error("fix", &format!("{} could not be turned back into AAC: {e}", plan.source));
+        });
+    }
     if plan.exact_ratio > 0 {
         if let Ok(true) = exact_restore(plan, output) {
-            return (true, String::new(), "exact");
+            let sentence = format!(
+                "Every {} sample was the untouched 16-bit master, so it was restored bit-exactly, without resampling.",
+                ordinal(plan.exact_ratio)
+            );
+            return Ok(("exact", sentence));
         }
     }
     if plan.context_before.is_some() || plan.context_after.is_some() {
         if let Ok(true) = resample_with_context(plan, output) {
-            return (true, String::new(), "gapless");
+            let sentence = "Converted together with the neighbouring track(s), so the joins stay gapless.";
+            return Ok(("gapless", sentence.into()));
         }
     }
     let cmd = ffmpeg_command(plan, output);
+    let failed = |e: String| Err(format!("FFmpeg failed: {e}"));
     match command(&cmd[0]).args(&cmd[1..]).stdin(Stdio::null()).output() {
-        Ok(o) if o.status.success() && size_of(output) > 0 => (true, String::new(), ""),
+        Ok(o) if o.status.success() && size_of(output) > 0 => Ok(("", String::new())),
         Ok(o) => {
             let err = String::from_utf8_lossy(&o.stderr);
             let last = err.trim().lines().last().map(str::to_string);
@@ -987,11 +1099,11 @@ fn convert(plan: &FixPlan, output: &str) -> (bool, String, &'static str) {
                 "fix",
                 &format!("{} could not be converted: FFmpeg failed (exit code {code}):\n{err}", plan.source),
             );
-            (false, last.unwrap_or_else(|| format!("exit {code}")), "")
+            failed(last.unwrap_or_else(|| format!("exit {code}")))
         }
         Err(e) => {
             crate::applog::error("fix", &format!("{} could not be converted: FFmpeg could not be started: {e}", plan.source));
-            (false, e.to_string(), "")
+            failed(e.to_string())
         }
     }
 }
@@ -1289,10 +1401,15 @@ pub fn run_fix_in(plan: &FixPlan, cfg: &Settings, gate: &FixGate) -> FixOutcome 
     };
     gate.temps().push(tmp.clone());
     let result = (|| -> std::io::Result<FixOutcome> {
-        let (ok, err, how) = convert(plan, &tmp);
-        if !ok {
-            return Ok(fail(format!("FFmpeg failed: {err}")));
-        }
+        let (how, sentence) = match convert(plan, &tmp) {
+            Ok(done) => done,
+            Err(why) => {
+                let how = if plan.aac.is_some() { "aac" } else { "" };
+                return Ok(FixOutcome { how: how.into(), ..fail(why) });
+            }
+        };
+        // (the player reads lyrics inside MP3 and FLAC files only)
+        let lyrics = (how == "aac").then(|| crate::lyrics::read_lyrics_file(&plan.source)).flatten();
         crate::keepfile::sync_path(Path::new(&tmp))?; // 2.38.1: before the original moves away
         let mut output = plan.output.clone();
         let old_stamp = crate::store::stat(&plan.source).ok();
@@ -1334,6 +1451,9 @@ pub fn run_fix_in(plan: &FixPlan, cfg: &Settings, gate: &FixGate) -> FixOutcome 
                 };
                 note = format!("original moved to {where_}");
             }
+            if !same_file(&output, &plan.source) {
+                embed::note_renamed(&plan.source, &output); // before `rel` is dropped
+            }
         } else {
             if Path::new(&output).exists() {
                 output = unique(&output);
@@ -1344,11 +1464,17 @@ pub fn run_fix_in(plan: &FixPlan, cfg: &Settings, gate: &FixGate) -> FixOutcome 
         drop(closed);
         gate.temps().retain(|t| *t != tmp);
         // 2.50.4: it sounds as before, so its moods and loudness stay, as after a change of its tags
-        let same = plan.replace_original && same_file(&output, &plan.source);
-        if let Some((size, mtime)) = old_stamp.filter(|_| same && crate::musiclib::default_path().is_file()) {
+        // (2.63: also under another name, as that of a song turned back into AAC)
+        if let Some((size, mtime)) = old_stamp.filter(|_| plan.replace_original && crate::musiclib::default_path().is_file()) {
             if let Ok(lib) = crate::musiclib::Library::open(None) {
+                if !same_file(&output, &plan.source) {
+                    lib.rename_path(&plan.source, &output);
+                }
                 lib.retag(&output, size, mtime);
             }
+        }
+        if let Some((status, text, _)) = lyrics {
+            crate::lyrics::keep_beside(&output, status, &text);
         }
         let after = size_of(&output);
         let new = cfg.fix_verify.then(|| analyze_file(&output, None, false, false, Some(cfg)));
@@ -1359,13 +1485,8 @@ pub fn run_fix_in(plan: &FixPlan, cfg: &Settings, gate: &FixGate) -> FixOutcome 
             plan.description,
             pct(after as f64 / before.max(1) as f64, 0)
         );
-        if how == "exact" {
-            msg += &format!(
-                " Every {} sample was the untouched 16-bit master, so it was restored bit-exactly, without resampling.",
-                ordinal(plan.exact_ratio)
-            );
-        } else if how == "gapless" {
-            msg += " Converted together with the neighbouring track(s), so the joins stay gapless.";
+        if !sentence.is_empty() {
+            msg += &format!(" {sentence}");
         }
         if let Some(n) = &new {
             msg += &format!(" Re-check: {} – {}", n.verdict, n.summary);

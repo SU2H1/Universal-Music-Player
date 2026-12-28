@@ -28,6 +28,9 @@ use crate::work::{self, Stamp};
 
 /// How long closing the app waits for the songs being converted.
 const CLOSE_WAIT: Duration = Duration::from_secs(8);
+/// While a run goes on, the player reads the songs replaced so far again this often (2.63:
+/// hundreds of songs turned back into AAC take hours).
+const READ_AGAIN: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct AutoFix {
@@ -39,6 +42,8 @@ pub struct AutoFix {
     offered: HashSet<(String, Option<Stamp>)>,
     /// the files a fix has replaced since the player last looked: (path before, path now)
     pub replaced: Vec<(String, String)>,
+    /// when the first of them was replaced
+    since: Option<Instant>,
     /// a run of fixes has ended since the player last looked
     pub ended: bool,
     /// what the last run in the background did: the sidebar's text and the pop-up it opens
@@ -143,11 +148,13 @@ impl App {
         let mut todo: Vec<FileResult> =
             scanned.into_iter().filter(|r| ours(&r.path) && plan_fix(r, cfg).is_ok()).collect();
         let ask = mode.starts_with("Ask");
+        // (2.63: a song that could not go back to AAC is not tried again at every start)
+        todo.retain(|r| r.aac.is_none() || !self.fix_offered(&r.path));
         let replace = cfg.fix_output.starts_with("Replace");
         let delete = replace && cfg.fix_backup.starts_with("Delete");
         if ask || delete || !replace {
             todo.retain(|r| !self.fix_offered(&r.path));
-            self.mark_fix_offered(&todo);
+            self.mark_fix_offered(&todo.iter().map(|r| r.path.clone()).collect::<Vec<_>>());
         }
         if todo.is_empty() {
             return;
@@ -170,15 +177,11 @@ impl App {
             || self.store.as_ref().is_some_and(|s| s.fix_offered(path))
     }
 
-    fn mark_fix_offered(&mut self, files: &[FileResult]) {
-        let paths: Vec<String> = files.iter().map(|r| r.path.clone()).collect();
+    fn mark_fix_offered(&mut self, paths: &[String]) {
         if let Some(st) = &self.store {
-            st.mark_fix_offered(&paths);
+            st.mark_fix_offered(paths);
         }
-        self.autofix.offered.extend(paths.into_iter().map(|p| {
-            let stamp = work::stamp_of(&p);
-            (p, stamp)
-        }));
+        self.autofix.offered.extend(paths.iter().map(|p| (p.clone(), work::stamp_of(p))));
     }
 
     /// The Fix window of a run in the background comes up (a click on its row, or the user
@@ -194,9 +197,18 @@ impl App {
         let Some(out) = &o.output else { return };
         if o.plan.replace_original {
             self.autofix.replaced.push((o.plan.source.clone(), out.clone()));
+            self.autofix.since.get_or_insert_with(Instant::now);
         }
         if let Some(new) = &o.new_result {
             self.note_fake(new);
+        }
+    }
+
+    /// A file was not fixed: one whose AAC values cannot be read back is left alone by the
+    /// automatic check from now on, as it is (2.63).
+    pub(crate) fn not_fixed(&mut self, o: &FixOutcome) {
+        if o.how == "aac" {
+            self.mark_fix_offered(std::slice::from_ref(&o.plan.source));
         }
     }
 
@@ -220,13 +232,29 @@ impl App {
 }
 
 impl Player {
-    /// Each frame: when a run of fixes has ended, the songs it replaced are read again, so that
-    /// their quality, size and length are the new file's.
+    /// The app closes: likes and playlists follow the songs whose names a fix has changed since
+    /// the player last looked, also of the one finished last.
+    pub(crate) fn close_fixes(&mut self) {
+        self.scanner.close_fixes();
+        let moved = realhires::embed::renamed();
+        for (old, new) in &moved {
+            self.state.rename_path(old, new);
+        }
+        if !moved.is_empty() {
+            realhires::profiles::songs_renamed(&moved, Some(&realhires::profiles::active()));
+        }
+    }
+
+    /// Each frame: when a run of fixes has ended, and now and then while it goes on, the songs it
+    /// replaced are read again, so that their quality, size and length are the new file's.
     pub(crate) fn fixes_tick(&mut self) {
-        if !std::mem::take(&mut self.scanner.autofix.ended) {
+        let fixes = &mut self.scanner.autofix;
+        let due = fixes.since.is_some_and(|t| t.elapsed() >= READ_AGAIN) && self.lib_progress.is_none();
+        if !std::mem::take(&mut fixes.ended) && !due {
             return;
         }
-        let pairs = std::mem::take(&mut self.scanner.autofix.replaced);
+        fixes.since = None;
+        let pairs = std::mem::take(&mut fixes.replaced);
         if pairs.is_empty() {
             return;
         }
