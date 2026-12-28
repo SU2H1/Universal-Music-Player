@@ -2,6 +2,7 @@
  "strings": {
   "Same Artist as “{name}”": "「{name}」と同じアーティスト",
   "Different Artist with the Same Name…": "同じ名前の別のアーティスト…",
+  "Different Artist, Same Name…": "同じ名前の別のアーティスト…",
   "Different artist with the same name": "同じ名前の別のアーティスト",
   "“{album}” is by another artist named “{name}”. What should the app call them? The files keep the name “{name}”.": "「{album}」は「{name}」という同じ名前の別のアーティストの作品です。アプリでの呼び名を入力してください。ファイル内の名前は「{name}」のままです。",
   "What should the app call “{name}”? The files keep the name “{tag}”.": "「{name}」のアプリでの呼び名を入力してください。ファイル内の名前は「{tag}」のままです。",

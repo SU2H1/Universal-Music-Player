@@ -4354,6 +4354,8 @@ please" to a proper "different artist with the same name" option that needs no t
   asked for, since it finds the better known one. When nothing is found, the page shows the latest album's cover.
 - For every profile, as the hidden albums. Another computer's library that is in use here is grouped with this computer's own
   list; the list is not copied to a phone or another computer.
+- **On a phone too** (Android 1.18.0, built from the same merge): a finger held on the album's card on the artist's page. The
+  entry is **Different Artist, Same Name…** there after 1.18.0, because the last word of the desktop's did not fit the menu.
 
 ## 2.63: songs made from AAC, found and turned back into AAC (built on 2026-12-27)
 
