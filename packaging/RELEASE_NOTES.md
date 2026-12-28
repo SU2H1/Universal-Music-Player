@@ -11,6 +11,8 @@
 
 After the update, the app looks up the genres of the albums in your library one after another in the background, so a large library takes a while. An album without a Wikipedia page keeps the genres in its files.
 
+**The Profiles page of Settings shows its texts in full lines again.** What stands under a profile's name (whether it is in use, its plays and minutes) was squeezed into a very narrow column and broke over many lines, although the window had plenty of room. Each text now stands in one line.
+
 ## Download
 
 Pick the package for your computer, unpack it and run it (on Windows, or run the installer). FFmpeg is bundled, so nothing else has to be installed.
